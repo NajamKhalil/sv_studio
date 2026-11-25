@@ -40,7 +40,8 @@ Windows development machine that is:
 
 1. Open an issue describing the language feature or bug.
 2. Add a failing test under `tests/`. Prefer small SystemVerilog snippets that
-   can be simulated end-to-end.
+   can be simulated end-to-end; for broad language/runtime coverage, add a
+   golden case to `tests/regression_cases.py` so CI compares the full output.
 3. Implement the change with the smallest reasonable AST/runtime surface.
 4. Run the full test suite and the example:
    ```bash

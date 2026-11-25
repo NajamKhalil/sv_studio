@@ -7,7 +7,10 @@ from pathlib import Path
 from svstudio.compiler import CompilationOptions, compile_sources
 from svstudio.kernel import Kernel
 
-from support import run_text, source_files
+try:
+    from .support import run_text, source_files
+except ImportError:  # `unittest discover -s tests` loads modules top-level.
+    from support import run_text, source_files
 
 
 COUNTER = """\

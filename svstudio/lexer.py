@@ -40,7 +40,7 @@ KEYWORDS = frozenset(set(KEYWORDS) | {"posedge", "negedge"}) - {"posegde"}
 
 MULTI_CHAR_SYMBOLS = sorted(
     [
-        "<<<", ">>>", "<<=", ">>=", "===", "!==", "==", "!=", "<=", ">=",
+        "<<<", ">>>", "<<=", ">>=", "<<", ">>", "===", "!==", "==", "!=", "<=", ">=",
         "&&", "||", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
         "^=", "~&", "~|", "^~", "~^", "->", "=>", "|->", "|=>", "##",
         "::", ".*", "+:", "-:", "!!",
@@ -210,6 +210,7 @@ class Lexer:
 
     def lex_number(self, start: SourceLocation) -> None:
         begin = self.pos
+        based = False
         if self.peek() == "'":
             self.advance()
             if self.peek().lower() == "s":
@@ -217,6 +218,7 @@ class Lexer:
             if self.peek().lower() not in "bodh":
                 self.diag.error("malformed based literal", start)
                 return
+            based = True
         else:
             while self.peek().isdigit() or self.peek() == "_":
                 self.advance()
@@ -227,6 +229,7 @@ class Lexer:
                 if self.peek().lower() not in "bodh":
                     self.diag.error("malformed based literal", start)
                     return
+                based = True
             elif self.peek() == ".":
                 self.advance()
                 while self.peek().isdigit() or self.peek() == "_":
@@ -240,7 +243,12 @@ class Lexer:
                 text = self.text[begin : self.pos].replace("_", "")
                 self.emit("number", text, float(text), start)
                 return
-        while self.peek() in "0123456789abcdefABCDEFxXzZ?_" and self.peek():
+        if based:
+            # Consume the base letter explicitly. It is not always a hex
+            # digit (`h` and `o` would otherwise be left behind).
+            self.advance()
+        digits = "0123456789abcdefABCDEFxXzZ?_" if based else "0123456789_"
+        while self.peek() and self.peek() in digits:
             self.advance()
         text = self.text[begin : self.pos]
         try:

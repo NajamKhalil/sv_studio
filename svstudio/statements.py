@@ -37,10 +37,12 @@ def execute_stmt(
         value = ev.eval(stmt.value)
         if stmt.delay is not None and kernel is not None:
             yield DelayWait(kernel.delay_to_fs(ev.eval(stmt.delay)))
-        if isinstance(stmt.target, A.Identifier) and scope.find_local(stmt.target.name) is not None:
-            scope.set_local(stmt.target.name, value)
-        else:
-            write_lvalue(stmt.target, value, scope, kernel, driver=stmt, blocking=stmt.blocking)
+        if isinstance(stmt.target, A.Identifier):
+            current = scope.find_local(stmt.target.name)
+            if current is not None:
+                scope.set_local(stmt.target.name, value.resize(current.width, False))
+                return
+        write_lvalue(stmt.target, value, scope, kernel, driver=stmt, blocking=stmt.blocking)
         return
 
     if isinstance(stmt, A.IfStmt):

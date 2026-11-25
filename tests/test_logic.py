@@ -55,6 +55,13 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(resolve([Bits("0"), Bits("1")]).text, "x")
         self.assertEqual(resolve([Bits("z"), Bits("z")]).text, "z")
 
+    def test_signed_and_unsized_literals(self):
+        self.assertEqual(Bits.parse("4'shF").text, "1111")
+        self.assertEqual(Bits.parse("'b101").text, "101")
+        self.assertEqual(Bits.parse("1").width, 32)
+        self.assertEqual(Bits.parse("'0").width, 1)
+        self.assertEqual(shift("<<", Bits.parse("1"), Bits.from_int(3, 4)).to_uint(), 8)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,30 @@ if TYPE_CHECKING:
     from .kernel import Kernel
 
 
+BUILTIN_WIDTHS = {
+    "byte": 8,
+    "shortint": 16,
+    "int": 32,
+    "integer": 32,
+    "longint": 64,
+    "time": 64,
+    "realtime": 64,
+    "real": 64,
+    "shortreal": 32,
+}
+SIGNED_BUILTINS = frozenset(("byte", "shortint", "int", "integer", "longint"))
+
+
+def declared_width(kind: str, range_: A.Range | None, evaluator: "Evaluator") -> int:
+    if range_ is not None:
+        return max(1, evaluator.eval_range(range_))
+    return BUILTIN_WIDTHS.get(kind, 1)
+
+
+def declared_signed(kind: str, signed: bool) -> bool:
+    return signed or kind in SIGNED_BUILTINS
+
+
 def slice_positions(left: int, right: int, mode: str, base_width: int) -> tuple[int, int, bool]:
     """Return (start_lsb, width, ascending) for a select expression."""
     if mode == ":":
@@ -164,26 +188,62 @@ class Evaluator:
             args = [self.eval(arg) for arg in expr.args]
             return call_system_task(name, args, self.scope, self.kernel, expr.loc, call_expr=expr)
         instance = self.scope.instance
-        function = None
-        if instance is not None:
-            function = instance.functions.get(name)
-        if function is None:
+        if instance is None:
             self.warn(f"unknown function {name!r} evaluated as 'x", expr.loc)
             return Bits("x")
         from .statements import execute_stmt
 
-        locals_: dict[str, Bits] = {}
-        for decl, arg in zip(function.args, expr.args):
-            value = self.eval(arg)
-            for arg_name in decl.names:
-                locals_[arg_name] = value.resize(max(1, self.eval_range(decl.range)), decl.signed)
-        child = self.scope.child(locals_)
-        try:
-            generator = execute_stmt(function.body, child, self.kernel, self.diag)
-            for _ in generator:
+        function = instance.functions.get(name)
+        if function is not None:
+            return_width = declared_width(function.return_kind, function.return_range, self)
+            return_signed = declared_signed(function.return_kind, function.signed)
+            locals_: dict[str, Bits] = {function.name: Bits("x" * return_width)}
+            outputs: list[tuple[A.Expr, str]] = []
+            for decl, arg in zip(function.args, expr.args):
+                width = declared_width(decl.kind, decl.range, self)
+                signed = declared_signed(decl.kind, decl.signed)
+                value = self.eval(arg) if decl.direction == "input" else Bits("x" * width)
+                for arg_name in decl.names:
+                    locals_[arg_name] = value.resize(width, signed)
+                    if decl.direction in ("output", "inout"):
+                        outputs.append((arg, arg_name))
+            child = self.scope.child(locals_)
+            try:
+                for _ in execute_stmt(function.body, child, self.kernel, self.diag):
+                    pass
+            except ReturnSignal as ret:
+                result = ret.value
+            else:
+                result = child.locals.get(function.name, Bits("x"))
+            for arg, arg_name in outputs:
+                write_lvalue(arg, child.locals[arg_name], self.scope, self.kernel,
+                             driver=expr, blocking=True)
+            return result.resize(return_width, return_signed)
+
+        task = instance.tasks.get(name)
+        if task is not None:
+            locals_ = {}
+            outputs = []
+            for decl, arg in zip(task.args, expr.args):
+                width = declared_width(decl.kind, decl.range, self)
+                signed = declared_signed(decl.kind, decl.signed)
+                value = self.eval(arg) if decl.direction == "input" else Bits("x" * width)
+                for arg_name in decl.names:
+                    locals_[arg_name] = value.resize(width, signed)
+                    if decl.direction in ("output", "inout"):
+                        outputs.append((arg, arg_name))
+            child = self.scope.child(locals_)
+            try:
+                for _ in execute_stmt(task.body, child, self.kernel, self.diag):
+                    pass
+            except ReturnSignal:
                 pass
-        except ReturnSignal as ret:
-            return ret.value
+            for arg, arg_name in outputs:
+                write_lvalue(arg, child.locals[arg_name], self.scope, self.kernel,
+                             driver=expr, blocking=True)
+            return Bits("0")
+
+        self.warn(f"unknown function {name!r} evaluated as 'x", expr.loc)
         return Bits("x")
 
     def eval_range(self, range_: A.Range | None) -> int:

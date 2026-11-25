@@ -44,39 +44,51 @@ def check_property(stmt: A.AssertionStmt, scope, kernel: "Kernel") -> bool:
     """Evaluate a sampled concurrent property on a clock tick.
 
     Supports ``expr``, ``antecedent |-> consequent``,
-    ``antecedent |=> consequent`` and simple ``##N`` sequences. More complex
-    SVA is parsed but treated conservatively as an immediate check.
+    ``antecedent |=> consequent``, ``antecedent ##N consequent`` and simple
+    delayed sequences. More complex SVA is parsed but treated conservatively.
     """
     evaluator = Evaluator(scope, kernel)
     expr = stmt.expr
     state = kernel.property_state.setdefault(id(stmt), {"pending": 0, "expr": None})
-    result = True
+
+    def follow() -> bool:
+        """Advance a previously armed consequent by one sample."""
+        if state["pending"] > 0:
+            state["pending"] -= 1
+            return True
+        if state["expr"] is not None:
+            result = bool(evaluator.eval(state["expr"]).to_uint())
+            state["expr"] = None
+            return result
+        return True
 
     if isinstance(expr, A.Binary) and expr.op in ("|->", "|=>"):
         antecedent = evaluator.eval(expr.left).to_uint() or 0
         if antecedent:
             state["pending"] = 0 if expr.op == "|->" else 1
             state["expr"] = expr.right
-        if state["pending"] > 0:
-            state["pending"] -= 1
-            result = True
-        elif state["expr"] is not None:
-            result = bool(evaluator.eval(state["expr"]).to_uint())
-            state["expr"] = None
-        else:
-            # Vacuous pass when the antecedent never matched.
-            result = True
+        result = follow()
     elif isinstance(expr, A.Binary) and expr.op == "##":
-        delay = evaluator.eval(expr.left).to_uint()
-        if state["pending"] == 0 and state["expr"] is None:
-            state["pending"] = max(0, (delay or 1) - 1)
-            state["expr"] = expr.right
-        elif state["pending"] > 0:
-            state["pending"] -= 1
-            result = True
+        if isinstance(expr.right, A.Binary) and expr.right.op == "##":
+            # `a ##N b`: `expr.left` is the sampled antecedent and the inner
+            # binary holds the delay and consequent.
+            antecedent = evaluator.eval(expr.left).to_uint() or 0
+            if antecedent:
+                delay = evaluator.eval(expr.right.left).to_uint() or 1
+                state["pending"] = max(0, delay - 1)
+                state["expr"] = expr.right.right
+                result = True
+            else:
+                result = follow()
         else:
-            result = bool(evaluator.eval(state["expr"]).to_uint())
-            state["expr"] = None
+            # Standalone `##N b` sequence or a previously armed consequent.
+            if state["pending"] == 0 and state["expr"] is None:
+                delay = evaluator.eval(expr.left).to_uint() or 1
+                state["pending"] = max(0, delay - 1)
+                state["expr"] = expr.right
+                result = True
+            else:
+                result = follow()
     else:
         value = evaluator.eval(expr).to_uint()
         result = value is not None and value != 0

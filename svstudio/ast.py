@@ -245,6 +245,7 @@ class Decl(ModuleItem):
     signed: bool = False
     init: Expr | None = None
     array: Range | None = None
+    direction: str = "input"
 
 
 @dataclass

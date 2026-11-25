@@ -166,6 +166,12 @@ Contributions that close these gaps are very welcome.
 python -m unittest discover -s tests -v
 ```
 
+The suite includes data-driven golden regressions in
+`tests/regression_cases.py`: each case compiles and simulates a small
+SystemVerilog program end-to-end and compares its complete output (or assertion
+statistics) with a checked-in expectation. CI runs the same suite on Linux and
+Windows with Python 3.10–3.12.
+
 On Windows, use the full path to your Python interpreter if `python` is not on
 `PATH`. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
 

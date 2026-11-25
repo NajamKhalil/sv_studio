@@ -5,7 +5,10 @@ import sys
 import unittest
 from pathlib import Path
 
-from support import source_files
+try:
+    from .support import source_files
+except ImportError:  # `unittest discover -s tests` loads modules top-level.
+    from support import source_files
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
@@ -92,6 +95,151 @@ endmodule
         result = svstudio("--version", cwd=REPO_ROOT)
         self.assertEqual(result.returncode, 0)
         self.assertIn("sv_studio", result.stdout)
+
+    def test_nested_filelist_include_and_define(self):
+        sources = {
+            "defs.svh": "`define WIDTH 4\n",
+            "tb.sv": """\
+`include "defs.svh"
+module tb;
+  initial begin
+    if (`WIDTH == 4 && `EXTRA == 3) $display("include-ok");
+    else $display("include-bad");
+    $finish;
+  end
+endmodule
+""",
+            "inner.f": "tb.sv\n",
+            "files.f": "-f inner.f\n+define+EXTRA=3\n",
+        }
+        with source_files(sources) as root:
+            result = svstudio(
+                "-f", str(root / "files.f"), "-s", "tb",
+                f"+incdir+{root}", cwd=REPO_ROOT,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("include-ok", result.stdout)
+
+    def test_parameter_override_and_timescale(self):
+        source = """\
+module tb #(parameter P = 2);
+  initial begin
+    #2 $display("p=%0d time=%0t", P, $time);
+    $finish;
+  end
+endmodule
+"""
+        with source_files({"tb.sv": source}) as root:
+            result = svstudio(
+                "run", str(root / "tb.sv"), "-s", "tb",
+                "-P", "P=9", "-timescale", "1ps/1ps", cwd=REPO_ROOT,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("p=9 time=2", result.stdout)
+
+    def test_assert_exit_and_max_time(self):
+        failing = """\
+module tb;
+  initial begin
+    assert (0);
+    $finish;
+  end
+endmodule
+"""
+        with source_files({"fail.sv": failing}) as root:
+            result = svstudio(
+                "run", str(root / "fail.sv"), "-s", "tb",
+                "--assert-exit", cwd=REPO_ROOT,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("assertions: 0 passed, 1 failed", result.stdout)
+
+        endless = """\
+module tb;
+  logic clk = 0;
+  always #1 clk = ~clk;
+endmodule
+"""
+        with source_files({"endless.sv": endless}) as root:
+            result = svstudio(
+                "run", str(root / "endless.sv"), "-s", "tb",
+                "-max_time", "5", cwd=REPO_ROOT,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+    def test_seed_determinism(self):
+        source = """\
+module tb;
+  initial begin
+    $display("r=%0d", $random);
+    $finish;
+  end
+endmodule
+"""
+        outputs = []
+        with source_files({"tb.sv": source}) as root:
+            for _ in range(2):
+                result = svstudio(
+                    "run", str(root / "tb.sv"), "-s", "tb",
+                    "-seed", "7", cwd=REPO_ROOT,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                outputs.append(result.stdout.strip())
+        self.assertEqual(outputs[0], outputs[1])
+        self.assertIn("r=", outputs[0])
+
+    def test_log_and_run_after_compile(self):
+        source = """\
+module tb;
+  initial begin
+    $display("logged");
+    $finish;
+  end
+endmodule
+"""
+        with source_files({"tb.sv": source}) as root:
+            simulator = root / "simv_log"
+            log = root / "compile.log"
+            result = svstudio(
+                "vcs", str(root / "tb.sv"), "-s", "tb",
+                "-o", str(simulator), "-l", str(log), "-R", cwd=REPO_ROOT,
+            )
+            log_text = log.read_text(encoding="utf-8")
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertIn("logged", result.stdout)
+        self.assertIn("logged", log_text)
+        self.assertIn("generated", log_text)
+
+    def test_syntax_error_is_reported(self):
+        with source_files({"bad.sv": 'module tb; initial $display("oops\n'}) as root:
+            result = svstudio("run", str(root / "bad.sv"), "-s", "tb", cwd=REPO_ROOT)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("error", result.stdout.lower())
+
+    def test_simv_runtime_overrides(self):
+        source = """\
+module tb;
+  initial begin
+    if ($test$plusargs("CHECK")) $display("runtime-ok");
+    else $display("runtime-bad");
+    $finish;
+  end
+endmodule
+"""
+        with source_files({"tb.sv": source}) as root:
+            simulator = root / "simv_runtime"
+            compiled = svstudio(
+                "vcs", str(root / "tb.sv"), "-s", "tb",
+                "-o", str(simulator), cwd=REPO_ROOT,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr + compiled.stdout)
+            run = subprocess.run(
+                [PYTHON, str(simulator), "+CHECK=1", "--stats"],
+                cwd=root, capture_output=True, text=True, timeout=60,
+            )
+        self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+        self.assertIn("runtime-ok", run.stdout)
+        self.assertIn("assertions: 0 passed, 0 failed", run.stdout)
 
 
 if __name__ == "__main__":

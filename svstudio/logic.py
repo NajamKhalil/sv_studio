@@ -59,6 +59,10 @@ class Bits:
             rest = cleaned[quote + 1 :]
             if not rest:
                 raise ValueError(f"malformed number literal: {text}")
+            if rest[0].lower() == "s":
+                rest = rest[1:]
+                if not rest:
+                    raise ValueError(f"malformed number literal: {text}")
             if quote == 0 and rest[0].lower() in "01xz?":
                 digit = "x" if rest[0].lower() == "?" else rest[0].lower()
                 return Bits(digit * width if width else digit)
@@ -96,9 +100,10 @@ class Bits:
             elif len(body) < width:
                 fill = "x" if "x" in body or "z" in body else "0"
                 body = fill * (width - len(body)) + body
-        # Unsized decimal 0/1 collapses to a single bit; all other unsized
-        # decimal values use a practical 32-bit container.
-        if width is None and base == "d" and int(body, 2) > 1:
+        # Unsized decimal values are 32 bits wide; unsized based literals
+        # keep their written width (SystemVerilog's `'0`/`'1` are sized by
+        # context and are handled as single bits here).
+        if width is None and base == "d":
             body = body[-32:].rjust(32, "0")
         return Bits(body or "0")
 

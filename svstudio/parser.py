@@ -476,8 +476,9 @@ class Parser:
     def parse_function_or_task(self) -> A.FunctionDecl | A.TaskDecl:
         start = self.advance()
         is_function = start.text == "function"
+        automatic = False
         if self.at("automatic") or self.at("static"):
-            self.advance()
+            automatic = self.advance().text == "automatic"
         return_range: A.Range | None = None
         return_kind = "logic"
         signed = False
@@ -502,7 +503,15 @@ class Parser:
                     names.append(self.expect_ident().text)
                     if not self.accept(","):
                         break
-                args.append(A.Decl(kind=kind or "logic", names=names, range=range_, signed=arg_signed))
+                args.append(
+                    A.Decl(
+                        kind=kind or "logic",
+                        names=names,
+                        range=range_,
+                        signed=arg_signed,
+                        direction=direction,
+                    )
+                )
                 if not self.accept(","):
                     break
             self.expect(")")
@@ -510,13 +519,14 @@ class Parser:
         body = self.parse_block(expect_end=("endfunction" if is_function else "endtask"))
         if is_function:
             return A.FunctionDecl(name=name, args=args, body=body, return_range=return_range,
-                                  return_kind=return_kind, signed=signed, loc=start.loc)
-        return A.TaskDecl(name=name, args=args, body=body, loc=start.loc)
+                                  return_kind=return_kind, signed=signed, automatic=automatic,
+                                  loc=start.loc)
+        return A.TaskDecl(name=name, args=args, body=body, automatic=automatic, loc=start.loc)
 
     # ------------------------------------------------------------------ #
     # Statements
     # ------------------------------------------------------------------ #
-    def parse_statement(self) -> A.Stmt:
+    def parse_statement(self, require_semicolon: bool = True) -> A.Stmt:
         token = self.peek()
         if token.text == "begin":
             return self.parse_block()
@@ -584,20 +594,35 @@ class Parser:
             if self.at("#"):
                 delay = self.parse_delay()
             value = self.parse_expression()
-            self.expect(";")
+            if require_semicolon:
+                self.expect(";")
+            else:
+                self.accept(";")
             return A.Assign(target=expr, value=value, blocking=(op == "="), delay=delay, loc=token.loc)
         if self.at("++") or self.at("--"):
             op = self.advance().text
-            self.expect(";")
+            if require_semicolon:
+                self.expect(";")
+            else:
+                self.accept(";")
             return A.Assign(target=expr, value=A.Binary(op="+" if op == "++" else "-", left=expr,
                                                         right=A.Literal(Bits.from_int(1, 1))), loc=token.loc)
-        self.expect(";")
+        if require_semicolon:
+            self.expect(";")
+        else:
+            self.accept(";")
         return A.ExprStmt(expr=expr, loc=token.loc)
 
     def parse_block(self, expect_end: str = "end") -> A.Block:
-        start = self.expect("begin") if expect_end == "end" else self.advance()
+        # Procedural blocks always start with `begin`. Function/task bodies may
+        # use `begin`/`end`, or a single statement with `endfunction`/`endtask`.
+        has_begin = self.at("begin")
+        if expect_end == "end" or has_begin:
+            start = self.expect("begin")
+        else:
+            start = self.peek()
         name = ""
-        if self.accept(":"):
+        if has_begin and self.accept(":"):
             name = self.expect_ident().text
         statements: list[A.Stmt] = []
         while self.peek().kind != "eof" and not self.at(expect_end):
@@ -657,7 +682,7 @@ class Parser:
         self.expect(";")
         step = None
         if not self.at(")"):
-            step = self.parse_statement()
+            step = self.parse_statement(require_semicolon=False)
         self.expect(")")
         return A.ForStmt(init=init, cond=cond, step=step, body=self.parse_statement(), loc=start.loc)
 
@@ -733,13 +758,28 @@ class Parser:
         left = self.parse_unary()
         while True:
             token = self.peek()
-            op = token.text
+            op = token.text if token.kind == "symbol" else ""
             if stop_assignment and op == "<=":
                 break
             prec = BINARY_PRECEDENCE.get(op)
             if prec is None or prec < min_prec:
                 break
             self.advance()
+            if op == "##":
+                delay = self.parse_unary()
+                if self._starts_expression(self.peek()):
+                    consequent = self.parse_expression(prec)
+                    sequence = A.Binary(op="##", left=delay, right=consequent, loc=token.loc)
+                    # Keep a leading antecedent (`a ##1 b`) so the assertion
+                    # engine can sample it separately from the delay.
+                    left = (
+                        A.Binary(op="##", left=left, right=sequence, loc=token.loc)
+                        if not isinstance(left, A.Literal)
+                        else sequence
+                    )
+                else:
+                    left = A.Binary(op="##", left=left, right=delay, loc=token.loc)
+                continue
             next_prec = prec + 1 if op == "**" else prec
             right = self.parse_expression(next_prec)
             left = A.Binary(op=op, left=left, right=right, loc=token.loc)
@@ -751,9 +791,15 @@ class Parser:
             left = A.Ternary(cond=left, true_expr=true_expr, false_expr=false_expr, loc=token.loc)
         return left
 
+    @staticmethod
+    def _starts_expression(token: Token) -> bool:
+        if token.kind in ("number", "string", "ident"):
+            return True
+        return token.text in ("(", "{") or token.text in UNARY_OPS
+
     def parse_unary(self) -> A.Expr:
         token = self.peek()
-        if token.text in UNARY_OPS:
+        if token.kind == "symbol" and token.text in UNARY_OPS:
             self.advance()
             return A.Unary(op=token.text, operand=self.parse_unary(), loc=token.loc)
         return self.parse_postfix()

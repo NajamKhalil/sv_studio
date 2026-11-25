@@ -403,11 +403,11 @@ class Elaborator:
         instance: Instance,
         scope: Scope,
         prefix: str = "",
-        inherited_names: set[str] | None = None,
     ) -> list[A.ModuleItem]:
         """Unroll generate constructs and scope each branch by its label."""
-        inherited = set(inherited_names or set())
-        local_names = inherited | declared_names(items)
+        # Only declarations made inside this generate branch belong to its
+        # scope; names from the enclosing module must stay unqualified.
+        local_names = declared_names(items)
         result: list[A.ModuleItem] = []
         for item in items:
             if not isinstance(item, A.GenerateDecl):
@@ -440,7 +440,6 @@ class Elaborator:
                             instance,
                             scope,
                             branch_prefix,
-                            local_names | declared_names(substituted),
                         )
                     )
                     current += step
@@ -455,7 +454,6 @@ class Elaborator:
                             instance,
                             scope,
                             branch_prefix,
-                            local_names | declared_names(item.items),
                         )
                     )
                 else:
@@ -466,7 +464,6 @@ class Elaborator:
                             instance,
                             scope,
                             branch_prefix,
-                            local_names | declared_names(item.else_items),
                         )
                     )
             else:
@@ -477,7 +474,6 @@ class Elaborator:
                         instance,
                         scope,
                         branch_prefix,
-                        local_names | declared_names(item.items),
                     )
                 )
         return result

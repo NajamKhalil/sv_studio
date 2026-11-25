@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import TYPE_CHECKING
 
 from .context import Scope
@@ -49,18 +50,20 @@ def format_arg(spec: str, value: Bits) -> str:
         if number is None:
             return "x" if value.has_x else "z"
         lower = char.lower()
-        if lower == "d":
+        width = spec[1:-1]
+        if lower in ("d", "t"):
             text = str(number)
         elif lower == "b":
-            text = format(number, "b")
-        elif lower == "o":
-            text = format(number, "o")
-        elif lower == "t":
-            text = str(number)
+            text = value.text
+        elif lower in ("o", "h", "x"):
+            group = 3 if lower == "o" else 4
+            padded = value.text.rjust(((value.width + group - 1) // group) * group, "0")
+            text = format(int(padded, 2), "o" if lower == "o" else "x")
         else:
-            text = format(number, "x")
-        width = spec[1:-1]
-        if width.isdigit() and int(width) > len(text):
+            text = str(number)
+        if width == "0":
+            text = text.lstrip("0") or "0"
+        elif width.isdigit() and int(width) > len(text):
             text = text.rjust(int(width), "0" if lower != "d" else " ")
         return text
     if char == "f":
@@ -97,7 +100,7 @@ def format_message(fmt: Bits | str, args: list[Bits], scope: Scope) -> str:
         code = pattern[j]
         if code == "m":
             out.append(scope.format_scope())
-        elif code in "sdboxXtTfc":
+        elif code in "sdboxXhHtTfc":
             if arg_index < len(args):
                 out.append(format_arg(spec, args[arg_index]))
                 arg_index += 1
@@ -109,6 +112,44 @@ def format_message(fmt: Bits | str, args: list[Bits], scope: Scope) -> str:
     for value in args[arg_index:]:
         out.append(str(value))
     return "".join(out)
+
+
+def _value_plusargs(args: list[Bits], scope: Scope, kernel: "Kernel | None", call_expr=None) -> Bits:
+    """Implement ``$value$plusargs`` by writing the parsed value to an lvalue."""
+    if not args or call_expr is None or len(call_expr.args) < 2:
+        return Bits("0")
+    pattern = decode_string(args[0])
+    match = re.match(r"^(.*?)%(\d*)([dbohxXsft])$", pattern)
+    plusargs = (kernel.options.get("plusargs") or set()) if kernel else set()
+    if match is None:
+        return Bits("1" if pattern in plusargs else "0")
+    prefix, width_text, code = match.groups()
+    for plusarg in sorted(plusargs):
+        if not plusarg.startswith(prefix):
+            continue
+        text = plusarg[len(prefix) :]
+        try:
+            if code in "d":
+                value = Bits.from_int(int(text, 10), 32)
+            elif code in "hxX":
+                value = Bits.from_int(int(text, 16), 32)
+            elif code == "b":
+                value = Bits.from_int(int(text, 2), 32)
+            elif code == "o":
+                value = Bits.from_int(int(text, 8), 32)
+            elif code == "s":
+                value = encode_string(text)
+            else:  # %f / %t are stored as integer vectors for now.
+                value = Bits.from_int(int(float(text)), 32)
+        except ValueError:
+            continue
+        if width_text and width_text != "0":
+            value = value.resize(max(1, int(width_text)), False)
+        from .expressions import write_lvalue
+
+        write_lvalue(call_expr.args[1], value, scope, kernel, driver=call_expr, blocking=True)
+        return Bits("1")
+    return Bits("0")
 
 
 def _writer(kernel: "Kernel | None", fd: int | None = None):
@@ -176,7 +217,7 @@ def call_system_task(
         matched = any(arg == wanted or arg.startswith(wanted + "=") for arg in plusargs)
         return Bits("1" if matched else "0")
     if name == "$value$plusargs":
-        return Bits("0")
+        return _value_plusargs(args, scope, kernel, call_expr)
 
     # ---------------------------------------------------------------- output tasks
     stream_kind = {

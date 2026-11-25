@@ -8,7 +8,10 @@ from svstudio.lexer import Lexer
 from svstudio.parser import Parser
 from svstudio.preprocessor import Preprocessor
 
-from support import source_files
+try:
+    from .support import source_files
+except ImportError:  # `unittest discover -s tests` loads modules top-level.
+    from support import source_files
 
 
 class FrontendTests(unittest.TestCase):
@@ -69,6 +72,50 @@ endmodule
         self.assertIsInstance(block.body, A.ExprStmt)
         self.assertIsInstance(block.body.expr, A.Call)
         self.assertEqual(block.body.expr.name, "$finish")
+
+    def test_based_hex_and_ternary_tokens(self):
+        diag = DiagnosticBag()
+        tokens = Lexer("8'h3a 1?7:8", "literal.sv", diag).tokenize()
+        self.assertFalse(diag.has_errors(), [str(item.format()) for item in diag.items])
+        self.assertEqual([(t.kind, t.text) for t in tokens[:-1]], [
+            ("number", "8'h3a"),
+            ("number", "1"),
+            ("symbol", "?"),
+            ("number", "7"),
+            ("symbol", ":"),
+            ("number", "8"),
+        ])
+
+    def test_for_step_without_semicolon(self):
+        source = "module m; integer i; initial for (i = 0; i < 2; i = i + 1) $finish; endmodule"
+        diag = DiagnosticBag()
+        parsed = Parser(Lexer(source, "m.sv", diag).tokenize(), diag).parse_source("m.sv")
+        self.assertFalse(diag.has_errors(), [str(item.format()) for item in diag.items])
+        block = parsed.modules[0].items[1]
+        self.assertIsInstance(block.body, A.ForStmt)
+        self.assertIsInstance(block.body.step, A.Assign)
+
+    def test_function_and_task_bodies(self):
+        source = """\
+module m;
+  function automatic integer twice(input integer x);
+    twice = x * 2;
+  endfunction
+  task automatic show(input integer x);
+    $display("%0d", x);
+  endtask
+endmodule
+"""
+        diag = DiagnosticBag()
+        parsed = Parser(Lexer(source, "m.sv", diag).tokenize(), diag).parse_source("m.sv")
+        self.assertFalse(diag.has_errors(), [str(item.format()) for item in diag.items])
+        function, task = parsed.modules[0].items[0], parsed.modules[0].items[1]
+        self.assertIsInstance(function, A.FunctionDecl)
+        self.assertTrue(function.automatic)
+        self.assertEqual(function.args[0].direction, "input")
+        self.assertIsInstance(function.body, A.Block)
+        self.assertIsInstance(task, A.TaskDecl)
+        self.assertIsInstance(task.body, A.Block)
 
 
 if __name__ == "__main__":

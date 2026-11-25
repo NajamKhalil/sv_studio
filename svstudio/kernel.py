@@ -201,14 +201,17 @@ class Kernel:
             signal.kernel = self
             signal.add_listener(lambda s=signal: self.record_change(s))
         build_processes(self)
-        for process in list(self.processes):
-            process.start()
+        # Set up command-line VCD dumping before starting processes: an
+        # `initial $dumpfile` may run during process startup and should not
+        # trigger a second writer.
         if self.options.get("vcd"):
             from .vcd import VCDWriter
 
             self.vcd = VCDWriter(self.options["vcd"], self.design, self.time_unit_fs)
             self.vcd.dump_header()
             self.vcd.dump_values(0, self.design.all_signals)
+        for process in list(self.processes):
+            process.start()
 
     def record_change(self, signal: Signal) -> None:
         self.changed_signals.add(signal)
