@@ -26,6 +26,7 @@ classifiers = [
 svstudio = "svstudio.cli:main"
 vcs = "svstudio.cli:vcs_main"
 simv = "svstudio.cli:simv_main"
+dve = "svstudio.cli:dve_main"
 
 [tool.setuptools.packages.find]
 include = ["svstudio*"]

@@ -1,9 +1,15 @@
 """Command line driver tests, including the VCS-compatible flow."""
 
+import contextlib
+import io
+import os
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
+
+from svstudio import cli
 
 try:
     from .support import source_files
@@ -240,6 +246,105 @@ endmodule
         self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
         self.assertIn("runtime-ok", run.stdout)
         self.assertIn("assertions: 0 passed, 0 failed", run.stdout)
+
+    def test_parse_options_accepts_vcs_switches(self):
+        cfg = cli.parse_options([
+            "-sverilog", "-full64", "-debug_all", "-kdb", "-ntb", "-lca",
+            "-timescale=1ns/1ps", "+vcs+lic+wait", "-gui=dve",
+            "-vpd", "waves.vpd", "+CHECK=1",
+        ])
+        self.assertEqual(cfg.timescale, (1, "ns", 1, "ps"))
+        self.assertTrue(cfg.gui)
+        self.assertEqual(cfg.vcd, "waves.vpd")
+        self.assertEqual(cfg.plusargs, {"CHECK=1"})
+
+    def test_vcs_switches_and_gui_round_trip(self):
+        source = """\
+module tb;
+  logic [3:0] a;
+  initial begin
+    a = 0;
+    #1 a = 5;
+    $display("gui-flow=%0d", a);
+    $finish;
+  end
+endmodule
+"""
+        with source_files({"tb.sv": source}) as root:
+            simulator = root / "simv_gui"
+            compiled = svstudio(
+                "vcs", "-sverilog", "-full64", "-debug_all",
+                str(root / "tb.sv"), "-s", "tb", "-o", str(simulator),
+                "-timescale=1ns/1ps", "+vcs+lic+wait", cwd=REPO_ROOT,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr + compiled.stdout)
+
+            previous = Path.cwd()
+            os.chdir(root)
+            try:
+                output = io.StringIO()
+                with mock.patch.object(cli, "open_html", return_value=True) as opener:
+                    with contextlib.redirect_stdout(output):
+                        code = cli.simv_main(
+                            str(simulator) + cli.SNAPSHOT_SUFFIX, ["-gui=dve"]
+                        )
+                html = root / "waves.html"
+                self.assertEqual(code, 0)
+                self.assertIn("gui-flow=5", output.getvalue())
+                self.assertIn("GUI generated", output.getvalue())
+                self.assertTrue(html.is_file())
+                self.assertIn("Simulation waveform", html.read_text(encoding="utf-8"))
+                opener.assert_called_once()
+            finally:
+                os.chdir(previous)
+
+    def test_ucli_dump_and_dve_flow(self):
+        source = """\
+module tb;
+  logic [1:0] state;
+  initial begin
+    state = 0;
+    #1 state = 2;
+    $display("dump-flow");
+    $finish;
+  end
+endmodule
+"""
+        script = """\
+dumpfile -format vpd+ wavedump.vpd
+dumpvars
+"""
+        with source_files({"tb.sv": source, "dump.tcl": script}) as root:
+            simulator = root / "simv_dump"
+            compiled = svstudio(
+                "vcs", str(root / "tb.sv"), "-s", "tb", "-o", str(simulator),
+                cwd=REPO_ROOT,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr + compiled.stdout)
+
+            previous = Path.cwd()
+            os.chdir(root)
+            try:
+                dumped = subprocess.run(
+                    [PYTHON, str(simulator), "-ucli", "-i", "dump.tcl"],
+                    cwd=root, capture_output=True, text=True, timeout=60,
+                )
+                self.assertEqual(dumped.returncode, 0, dumped.stderr + dumped.stdout)
+                self.assertIn("dump-flow", dumped.stdout)
+                vcd = root / "wavedump.vcd"
+                self.assertTrue(vcd.is_file())
+
+                output = io.StringIO()
+                with mock.patch.object(cli, "open_html", return_value=True) as opener:
+                    with contextlib.redirect_stdout(output):
+                        code = cli.dve_main(["-vpd", "wavedump.vpd"])
+                html = root / "wavedump.html"
+                self.assertEqual(code, 0)
+                self.assertTrue(html.is_file())
+                self.assertIn("wavedump.vcd", html.read_text(encoding="utf-8"))
+                opener.assert_called_once()
+            finally:
+                os.chdir(previous)
 
 
 if __name__ == "__main__":

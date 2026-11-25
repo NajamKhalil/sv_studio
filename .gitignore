@@ -11,6 +11,7 @@ venv/
 # Simulator outputs
 csrc/
 simv
+simv*
 simv.exe
 simv.bat
 simv.cmd
@@ -19,6 +20,9 @@ simv.cmd
 *.svstudio.json
 *.log
 *.svh
+examples/adder_gui.html
+waves.html
+wavedump.html
 build/
 dist/
 

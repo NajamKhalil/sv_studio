@@ -19,17 +19,26 @@ from typing import Iterable, TextIO
 from . import __version__
 from .compiler import CompilationOptions, compile_sources
 from .diagnostics import DiagnosticBag
+from .gui import generate_html, open_html
 from .kernel import Kernel
 
 SNAPSHOT_SUFFIX = ".svstudio.json"
 SOURCE_SUFFIXES = (".sv", ".v", ".svh", ".vh", ".vhd", ".vhdl")
+# Common VCS switches that do not change this simulator's behaviour. Accepting
+# them lets the same compile script drive VCS and sv_studio.
+IGNORED_FLAGS = frozenset((
+    "-sverilog", "-full64", "-debug_all", "-debug_acc+all", "-debug_pp",
+    "-kdb", "-ntb", "-lca", "-Mupdate", "-licwait", "-assert", "-diag",
+    "-ucli", "--ucli", "+vcs+lic+wait", "+vcs+lic+wait+10",
+))
 
 HELP = """sv_studio {version} - open-source SystemVerilog simulator
 
 Usage:
+  vcs [VCS-style options] <file>...      Compile to a VCS-style simv executable
+  ./simv [runtime options]               Run a previously compiled snapshot
+  dve -vpd <waveform>                    Open a waveform GUI
   svstudio run [options] <file>...       Compile and simulate immediately
-  svstudio vcs [options] <file>...       Compile to a VCS-style simv executable
-  svstudio simv [options]                Run a previously compiled snapshot
   svstudio <file>...                     Same as `svstudio run`
 
 Compile options:
@@ -40,10 +49,14 @@ Compile options:
   -P, --param NAME=VALUE   Override a top-level parameter
   +incdir+dir1+dir2        Add include search directories
   +define+NAME[=VALUE]     Define preprocessor macros
-  -timescale <unit>/<prec> Set the default timescale (e.g. 1ns/1ps)
+  -timescale <unit>/<prec> Set the default timescale (also `-timescale=...`)
+  -sverilog, -full64, -debug_all, -kdb, -ntb, -lca
+                           Accepted and ignored for VCS compatibility
 
 Runtime options:
-  -vcd, --vcd <file>       Write a VCD waveform
+  -vcd, --vcd <file>       Write a VCD waveform (alias: -vpd)
+  -gui[=dve|verdi]         Generate and open an HTML waveform GUI
+  -ucli -i <script.tcl>    Apply a minimal UCLI dump script
   -max_time, --max-time <n> Stop after n time units
   -seed <n>                Random seed for $random/$urandom
   +NAME[=VALUE]            Plus argument visible to $test$plusargs
@@ -77,6 +90,8 @@ class CliConfig:
     stats: bool = False
     assert_exit: bool = False
     snapshot: str | None = None
+    gui: bool = False
+    ucli_script: str | None = None
 
 
 class Tee:
@@ -156,6 +171,9 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
 
     while index < len(queue):
         token = queue[index]
+        if token in IGNORED_FLAGS:
+            index += 1
+            continue
         if token in ("-h", "--help"):
             cfg.files.append("--help-requested")
         elif token == "--version":
@@ -189,12 +207,22 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.params[key] = value
         elif token in ("-timescale", "--timescale"):
             cfg.timescale = _parse_timescale(next_value(token))
-        elif token.startswith("--timescale="):
+        elif token.startswith(("--timescale=", "-timescale=")):
             cfg.timescale = _parse_timescale(token.split("=", 1)[1])
         elif token in ("-vcd", "--vcd"):
             cfg.vcd = next_value(token)
         elif token.startswith("--vcd="):
             cfg.vcd = token.split("=", 1)[1]
+        elif token in ("-vpd", "--vpd"):
+            cfg.vcd = next_value(token)
+        elif token.startswith(("-vpd=", "--vpd=")):
+            cfg.vcd = token.split("=", 1)[1]
+        elif token in ("-gui", "--gui") or token.startswith(("-gui=", "--gui=")):
+            cfg.gui = True
+        elif token in ("-i", "--ucli-script", "-ucli-script"):
+            cfg.ucli_script = next_value(token)
+        elif token.startswith(("--ucli-script=", "-ucli-script=")):
+            cfg.ucli_script = token.split("=", 1)[1]
         elif token in ("-max_time", "--max-time", "-max-time"):
             cfg.max_time = float(_parse_int(next_value(token), "max time"))
         elif token.startswith("--max-time="):
@@ -300,6 +328,48 @@ def simulate(cfg: CliConfig, stream: TextIO) -> int:
     if cfg.assert_exit and failures:
         code = 1
     stream.flush()
+    return code
+
+
+def apply_ucli_script(cfg: CliConfig, script: str | Path) -> None:
+    """Apply the dump directives used by common VCS UCLI scripts.
+
+    Only ``dumpfile``/``dumpvars`` are meaningful here: sv_studio already
+    records every signal in its VCD writer. A ``.vpd`` name is mapped to the
+    equivalent ``.vcd`` file so ``dve -vpd`` keeps working.
+    """
+    try:
+        text = Path(script).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise CliError(f"cannot read UCLI script {script!r}: {exc}") from exc
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        match = re.search(r"dumpfile\s+(?:-format\s+\S+\s+)?([^\s;]+)", line, re.I)
+        if match:
+            candidate = Path(match.group(1)).expanduser()
+            if candidate.suffix.lower() in (".vpd", ".fst", ".fsdb"):
+                candidate = candidate.with_suffix(".vcd")
+            cfg.vcd = str(candidate)
+
+
+def run_with_gui(cfg: CliConfig, stream: TextIO) -> int:
+    """Simulate, then render/open an HTML waveform when GUI mode is requested."""
+    if cfg.gui and not cfg.vcd:
+        cfg.vcd = "waves.vcd"
+    code = simulate(cfg, stream)
+    if cfg.gui:
+        vcd = Path(cfg.vcd) if cfg.vcd else None
+        if vcd is not None and vcd.is_file():
+            html = generate_html(
+                vcd,
+                title=f"sv_studio · {cfg.top or 'simv'} waveform",
+            )
+            stream.write(f"sv_studio: GUI generated at {html}\n")
+            stream.flush()
+            open_html(html)
+        else:
+            stream.write("sv_studio: GUI requested but no VCD waveform was produced\n")
+            stream.flush()
     return code
 
 
@@ -411,7 +481,7 @@ def vcs_main(argv: Iterable[str] | None = None) -> int:
         stream.write(f"sv_studio: generated {output}\n")
         stream.flush()
         if cfg.run_after_compile:
-            return simulate(cfg, stream)
+            return run_with_gui(cfg, stream)
     return 0
 
 
@@ -437,6 +507,10 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
             cfg.plusargs |= runtime.plusargs
         cfg.stats = cfg.stats or runtime.stats
         cfg.assert_exit = cfg.assert_exit or runtime.assert_exit
+        cfg.gui = cfg.gui or runtime.gui
+        cfg.ucli_script = runtime.ucli_script or cfg.ucli_script
+        if cfg.ucli_script:
+            apply_ucli_script(cfg, cfg.ucli_script)
     except CliError as exc:
         sys.stderr.write(f"simv: {exc}\n")
         return 2
@@ -444,7 +518,7 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
         stream = make_output(cfg)
         if hasattr(stream, "close") and stream is not sys.stdout:
             stack.callback(stream.close)  # type: ignore[attr-defined]
-        return simulate(cfg, stream)
+        return run_with_gui(cfg, stream)
 
 
 def run_main(argv: Iterable[str] | None = None) -> int:
@@ -467,7 +541,42 @@ def run_main(argv: Iterable[str] | None = None) -> int:
         stream = make_output(cfg)
         if hasattr(stream, "close") and stream is not sys.stdout:
             stack.callback(stream.close)  # type: ignore[attr-defined]
-        return simulate(cfg, stream)
+        return run_with_gui(cfg, stream)
+
+
+def dve_main(argv: Iterable[str] | None = None) -> int:
+    """Open a waveform GUI, accepting VCS's ``dve -vpd`` syntax."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        cfg = parse_options(args)
+    except CliError as exc:
+        sys.stderr.write(f"dve: {exc}\n")
+        return 2
+    if "--help-requested" in cfg.files:
+        sys.stdout.write(HELP)
+        return 0
+
+    candidate = cfg.vcd or (cfg.files[-1] if cfg.files else None)
+    path = Path(candidate) if candidate else None
+    if path is not None and not path.is_file():
+        if path.suffix.lower() in (".vpd", ".fst", ".fsdb"):
+            path = path.with_suffix(".vcd")
+        if not path.is_file():
+            sys.stderr.write(f"dve: waveform not found: {candidate}\n")
+            return 2
+    if path is None:
+        for guess in ("waves.vcd", "wavedump.vcd", "examples/adder.vcd"):
+            if Path(guess).is_file():
+                path = Path(guess)
+                break
+        if path is None:
+            sys.stderr.write("dve: no waveform given; try `dve -vpd waves.vcd`\n")
+            return 2
+
+    html = generate_html(path, title="sv_studio waveform viewer")
+    sys.stdout.write(f"sv_studio: GUI generated at {html}\n")
+    open_html(html)
+    return 0
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -486,6 +595,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         return vcs_main(args[1:])
     if command == "simv":
         return simv_main(None, args[1:])
+    if command == "dve":
+        return dve_main(args[1:])
     if command == "run":
         return run_main(args[1:])
     return run_main(args)
