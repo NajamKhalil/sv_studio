@@ -1,0 +1,300 @@
+"""Procedural statement execution, implemented with generator coroutines."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Iterator
+
+from . import ast as A
+from .context import BreakSignal, ContinueSignal, ReturnSignal, Scope
+from .diagnostics import DiagnosticBag
+from .expressions import Evaluator, write_lvalue
+from .kernel import DelayWait, EventWait, Process, Wait, TIME_UNIT_FS
+from .logic import Bits, case_compare
+from .signals import Signal
+
+if TYPE_CHECKING:
+    from .kernel import Kernel
+
+
+def execute_stmt(
+    stmt: A.Stmt | None,
+    scope: Scope,
+    kernel: "Kernel | None",
+    diag: DiagnosticBag | None = None,
+) -> Iterator[Wait | None]:
+    """Execute a statement, yielding wait conditions when time must pass."""
+    if stmt is None:
+        return
+    diag = diag if diag is not None else DiagnosticBag()
+    ev = Evaluator(scope, kernel, diag)
+
+    if isinstance(stmt, A.Block):
+        for child in stmt.statements:
+            yield from execute_stmt(child, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.Assign):
+        value = ev.eval(stmt.value)
+        if stmt.delay is not None and kernel is not None:
+            yield DelayWait(kernel.delay_to_fs(ev.eval(stmt.delay)))
+        if isinstance(stmt.target, A.Identifier) and scope.find_local(stmt.target.name) is not None:
+            scope.set_local(stmt.target.name, value)
+        else:
+            write_lvalue(stmt.target, value, scope, kernel, driver=stmt, blocking=stmt.blocking)
+        return
+
+    if isinstance(stmt, A.IfStmt):
+        cond = ev.eval(stmt.cond).to_uint()
+        if cond is None:
+            diag.warning("if condition is x/z; taking false branch", stmt.loc)
+            cond = 0
+        yield from execute_stmt(stmt.then_body if cond else stmt.else_body, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.CaseStmt):
+        cond = ev.eval(stmt.cond)
+        matched = False
+        for item in stmt.items:
+            for expr in item.exprs:
+                if case_compare(stmt.kind, cond, ev.eval(expr)).to_uint() == 1:
+                    yield from execute_stmt(item.body, scope, kernel, diag)
+                    matched = True
+                    break
+            if matched:
+                break
+        if not matched and stmt.default is not None:
+            yield from execute_stmt(stmt.default, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.ForStmt):
+        if stmt.init is not None:
+            yield from execute_stmt(stmt.init, scope, kernel, diag)
+        while stmt.cond is None or ev.eval(stmt.cond).to_uint():
+            try:
+                yield from execute_stmt(stmt.body, scope, kernel, diag)
+            except ContinueSignal:
+                pass
+            except BreakSignal:
+                break
+            if stmt.step is not None:
+                yield from execute_stmt(stmt.step, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.WhileStmt):
+        while ev.eval(stmt.cond).to_uint():
+            try:
+                yield from execute_stmt(stmt.body, scope, kernel, diag)
+            except ContinueSignal:
+                pass
+            except BreakSignal:
+                break
+        return
+
+    if isinstance(stmt, A.RepeatStmt):
+        count = ev.eval(stmt.count).to_uint() or 0
+        for _ in range(count):
+            try:
+                yield from execute_stmt(stmt.body, scope, kernel, diag)
+            except ContinueSignal:
+                pass
+            except BreakSignal:
+                break
+        return
+
+    if isinstance(stmt, A.ForeverStmt):
+        while True:
+            try:
+                yield from execute_stmt(stmt.body, scope, kernel, diag)
+            except ContinueSignal:
+                continue
+            except BreakSignal:
+                break
+        return
+
+    if isinstance(stmt, A.DelayStmt):
+        if kernel is not None:
+            yield DelayWait(kernel.delay_to_fs(ev.eval(stmt.amount)))
+        if stmt.body is not None:
+            yield from execute_stmt(stmt.body, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.EventControl):
+        triggers = build_triggers(stmt.events, scope, stmt.body)
+        if kernel is not None:
+            if triggers:
+                yield EventWait(triggers)
+            else:
+                yield DelayWait(kernel.time_unit_fs)
+        if stmt.body is not None:
+            yield from execute_stmt(stmt.body, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.WaitStmt):
+        names = {name for expr in [stmt.cond] for name in _read_names(expr)}
+        triggers = [(("change"), sig) for sig in _signals_for(names, scope)]
+        condition = None if kernel is None else (lambda: bool(ev.eval(stmt.cond).to_uint()))
+        if kernel is not None:
+            yield EventWait(triggers, condition=condition)
+        if stmt.body is not None:
+            yield from execute_stmt(stmt.body, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.ExprStmt):
+        ev.eval(stmt.expr)
+        return
+
+    if isinstance(stmt, A.AssertionStmt):
+        from .assertions import check_assertion
+
+        check_assertion(stmt, scope, kernel, diag)
+        if stmt.action is not None:
+            yield from execute_stmt(stmt.action, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.ReturnStmt):
+        raise ReturnSignal(ev.eval(stmt.value) if stmt.value is not None else Bits("x"))
+
+    if isinstance(stmt, A.BreakStmt):
+        raise BreakSignal()
+
+    if isinstance(stmt, A.ContinueStmt):
+        raise ContinueSignal()
+
+    if isinstance(stmt, A.LabelStmt):
+        yield from execute_stmt(stmt.body, scope, kernel, diag)
+        return
+
+    diag.warning(f"unsupported statement {type(stmt).__name__}", stmt.loc)
+
+
+def _read_names(node: A.Node | None) -> set[str]:
+    from .ast import read_identifiers
+
+    return read_identifiers(node) if node is not None else set()
+
+
+def _signals_for(names: set[str], scope: Scope) -> list[Signal]:
+    signals: list[Signal] = []
+    for name in sorted(names):
+        signal = scope.resolve_signal(name)
+        if signal is not None:
+            signals.append(signal)
+    return signals
+
+
+def build_triggers(
+    events: list[tuple[str, A.Expr]],
+    scope: Scope,
+    body: A.Stmt | None = None,
+) -> list[tuple[str, Signal]]:
+    triggers: list[tuple[str, Signal]] = []
+    for kind, expr in events:
+        if isinstance(expr, A.Identifier) and expr.name == "*":
+            names = _read_names(body)
+        else:
+            names = _read_names(expr)
+        signals = _signals_for(names, scope)
+        if not signals and kind != "change":
+            # A named edge whose expression could not be resolved: fall back
+            # to a change event so that the process still makes progress.
+            signals = _signals_for(_read_names(expr), scope)
+        triggers.extend((kind, signal) for signal in signals)
+    # De-duplicate while preserving order.
+    seen: set[tuple[str, str]] = set()
+    unique: list[tuple[str, Signal]] = []
+    for kind, signal in triggers:
+        key = (kind, signal.path)
+        if key not in seen:
+            seen.add(key)
+            unique.append((kind, signal))
+    return unique
+
+
+# ---------------------------------------------------------------------- #
+# Process construction
+# ---------------------------------------------------------------------- #
+def build_processes(kernel: "Kernel") -> None:
+    for instance in kernel.design.instances:
+        scope = Scope(instance=instance)
+        for item in instance.continuous_assigns:
+            kernel.add_process(f"{instance.path}.assign", make_continuous_generator(item, scope, kernel))
+        for item in instance.procedural_blocks:
+            kernel.add_process(f"{instance.path}.{item.kind}", make_block_generator(item, scope, kernel))
+        for item in instance.assertions:
+            kernel.add_process(f"{instance.path}.{item.kind}", make_assertion_generator(item, scope, kernel))
+
+
+def make_continuous_generator(item: A.ContinuousAssign, scope: Scope, kernel: "Kernel"):
+    def generator():
+        ev = Evaluator(scope, kernel)
+        while True:
+            value = ev.eval(item.value)
+            try:
+                write_lvalue(item.target, value, scope, kernel, driver=item, blocking=False)
+            except ValueError as exc:
+                kernel.report_error(str(exc))
+                return
+            # Only the right-hand side makes this process sensitive; including
+            # the target would create a zero-delay self-triggering loop.
+            names = _read_names(item.value)
+            triggers = [("change", sig) for sig in _signals_for(names, scope)]
+            if item.delay is not None:
+                yield DelayWait(kernel.delay_to_fs(ev.eval(item.delay)))
+            elif triggers:
+                yield EventWait(triggers)
+            else:
+                yield DelayWait(kernel.time_unit_fs)
+    return generator()
+
+
+def make_block_generator(item: A.ProceduralBlock, scope: Scope, kernel: "Kernel"):
+    def generator():
+        first = True
+        while True:
+            if item.event is not None:
+                triggers = build_triggers(item.event.events, scope, item.body)
+                if triggers:
+                    yield EventWait(triggers)
+                else:
+                    yield DelayWait(kernel.time_unit_fs)
+            elif item.kind in ("always", "always_comb", "always_latch"):
+                from .ast import walk_stmt
+
+                has_delay = any(isinstance(stmt, (A.DelayStmt, A.EventControl)) for stmt in walk_stmt(item.body))
+                if not first and not has_delay:
+                    names = _read_names(item.body)
+                    triggers = [("change", sig) for sig in _signals_for(names, scope)]
+                    if triggers:
+                        yield EventWait(triggers)
+                    else:
+                        yield DelayWait(kernel.time_unit_fs)
+            yield from execute_stmt(item.body, scope, kernel)
+            if item.kind in ("initial", "final"):
+                return
+            first = False
+    return generator()
+
+
+def make_assertion_generator(item: A.AssertionStmt, scope: Scope, kernel: "Kernel"):
+    from .assertions import check_property
+
+    def generator():
+        ev = Evaluator(scope, kernel)
+        while True:
+            if item.is_property and item.clock is not None:
+                kind, expr = item.clock
+                signals = _signals_for(_read_names(expr), scope)
+                if signals:
+                    yield EventWait([(kind, sig) for sig in signals])
+                else:
+                    yield DelayWait(kernel.time_unit_fs)
+                check_property(item, scope, kernel)
+            else:
+                ev.eval(item.expr)
+                names = _read_names(item.expr)
+                signals = [("change", sig) for sig in _signals_for(names, scope)]
+                if signals:
+                    yield EventWait(signals)
+                else:
+                    yield DelayWait(kernel.time_unit_fs)
+    return generator()

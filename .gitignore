@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Simulator outputs
+csrc/
+simv
+simv.exe
+simv.bat
+simv.cmd
+*.vcd
+*.fst
+*.svstudio.json
+*.log
+*.svh
+build/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

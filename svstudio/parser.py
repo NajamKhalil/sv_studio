@@ -1,0 +1,868 @@
+"""Recursive-descent parser for the supported SystemVerilog subset."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import ast as A
+from .diagnostics import DiagnosticBag, SourceLocation
+from .lexer import Token
+from .logic import Bits, concat, replicate
+
+NET_TYPES = frozenset(
+    "wire wand wor tri triand trior trireg tri0 tri1 supply0 supply1 reg logic bit byte shortint int longint integer time realtime real shortreal genvar".split()
+)
+DECL_MODIFIERS = frozenset(("signed", "unsigned", "var", "const", "automatic", "static"))
+
+# Binary operator precedence, lowest first. Higher number binds tighter.
+BINARY_PRECEDENCE = {
+    "|->": 0, "|=>": 0, "##": 0,
+    "||": 1,
+    "&&": 2,
+    "|": 3,
+    "^~": 4, "~^": 4, "^": 4,
+    "&": 5,
+    "==": 6, "!=": 6, "===": 6, "!==": 6,
+    "<": 7, "<=": 7, ">": 7, ">=": 7,
+    "<<": 8, ">>": 8, "<<<": 8, ">>>": 8,
+    "+": 9, "-": 9,
+    "*": 10, "/": 10, "%": 10,
+    "**": 11,
+}
+UNARY_OPS = frozenset(("+", "-", "~", "!", "&", "|", "^", "~&", "~|", "^~", "~^"))
+EVENT_WORDS = frozenset(("posedge", "negedge", "edge"))
+ASSERTION_WORDS = frozenset(("assert", "assume", "cover", "restrict"))
+PROCEDURAL_WORDS = frozenset(("initial", "always", "always_ff", "always_comb", "always_latch", "final"))
+
+
+class ParseError(Exception):
+    """Internal parser exception used for error recovery."""
+
+    def __init__(self, message: str, token: Token):
+        self.message = message
+        self.token = token
+        super().__init__(f"{message} at {token.loc}")
+
+
+@dataclass
+class ParsedPorts:
+    ports: list[A.Port]
+
+
+class Parser:
+    def __init__(self, tokens: list[Token], diag: DiagnosticBag | None = None):
+        self.tokens = tokens
+        self.diag = diag if diag is not None else DiagnosticBag()
+        self.pos = 0
+
+    # ------------------------------------------------------------------ #
+    # Token helpers
+    # ------------------------------------------------------------------ #
+    def peek(self, offset: int = 0) -> Token:
+        idx = min(self.pos + offset, len(self.tokens) - 1)
+        return self.tokens[idx]
+
+    def advance(self) -> Token:
+        token = self.peek()
+        if token.kind != "eof":
+            self.pos += 1
+        return token
+
+    def at(self, text: str) -> bool:
+        return self.peek().text == text
+
+    def at_any(self, texts: set[str] | frozenset[str]) -> bool:
+        return self.peek().text in texts
+
+    def accept(self, text: str) -> Token | None:
+        if self.at(text):
+            return self.advance()
+        return None
+
+    def accept_any(self, texts: set[str] | frozenset[str]) -> Token | None:
+        if self.at_any(texts):
+            return self.advance()
+        return None
+
+    def expect(self, text: str) -> Token:
+        if self.at(text):
+            return self.advance()
+        raise ParseError(f"expected {text!r}, found {self.peek().text!r}", self.peek())
+
+    def expect_ident(self) -> Token:
+        if self.peek().kind in ("ident", "keyword"):
+            return self.advance()
+        raise ParseError(f"expected identifier, found {self.peek().text!r}", self.peek())
+
+    # ------------------------------------------------------------------ #
+    # Top level
+    # ------------------------------------------------------------------ #
+    def parse_source(self, filename: str) -> A.SourceFile:
+        source = A.SourceFile(filename=filename, loc=self.peek().loc)
+        while self.peek().kind != "eof":
+            if self.at("module"):
+                try:
+                    source.modules.append(self.parse_module())
+                except ParseError as exc:
+                    self.report(exc)
+                    self.recover_module()
+            elif self.at("package"):
+                self.skip_balanced("package", "endpackage")
+            elif self.at("`default_nettype") or self.at(";"):
+                self.advance()
+            else:
+                token = self.advance()
+                self.diag.error(f"unexpected top-level token {token.text!r}", token.loc)
+        return source
+
+    def report(self, exc: ParseError) -> None:
+        self.diag.error(exc.message, exc.token.loc)
+
+    def recover_module(self) -> None:
+        depth = 0
+        while self.peek().kind != "eof":
+            if self.at("module"):
+                depth += 1
+            elif self.at("endmodule"):
+                if depth == 0:
+                    self.advance()
+                    return
+                depth -= 1
+            self.advance()
+
+    def skip_balanced(self, start: str, end: str) -> None:
+        self.expect(start)
+        depth = 1
+        while self.peek().kind != "eof" and depth:
+            if self.at(start):
+                depth += 1
+            elif self.at(end):
+                depth -= 1
+            self.advance()
+
+    # ------------------------------------------------------------------ #
+    # Modules
+    # ------------------------------------------------------------------ #
+    def parse_module(self) -> A.ModuleDef:
+        start = self.expect("module")
+        name = self.expect_ident().text
+        params: list[A.ParamDecl] = []
+        ports: list[A.Port] = []
+        if self.accept("#"):
+            params = self.parse_parameter_port_list()
+        if self.accept("("):
+            ports = self.parse_port_list()
+        self.expect(";")
+        items: list[A.ModuleItem] = []
+        while self.peek().kind != "eof" and not self.at("endmodule"):
+            before = self.pos
+            try:
+                items.extend(self.parse_module_item())
+            except ParseError as exc:
+                self.report(exc)
+                self.skip_to_semicolon()
+            if self.pos == before:
+                self.advance()
+        self.expect("endmodule")
+        return A.ModuleDef(name=name, params=params, ports=ports, items=items, loc=start.loc)
+
+    def parse_parameter_port_list(self) -> list[A.ParamDecl]:
+        self.expect("(")
+        params: list[A.ParamDecl] = []
+        while not self.at(")") and self.peek().kind != "eof":
+            if self.at("parameter") or self.at("localparam"):
+                kind = self.advance().text
+                _, range_, signed = self.parse_type_qualifiers()
+                while True:
+                    name = self.expect_ident().text
+                    value = self.expect("=") and self.parse_expression()
+                    params.append(A.ParamDecl(name=name, expr=value, range=range_, signed=signed, kind=kind))
+                    if not self.accept(","):
+                        break
+                    if self.at("parameter") or self.at("localparam"):
+                        kind = self.advance().text
+                        _, range_, signed = self.parse_type_qualifiers()
+            else:
+                token = self.peek()
+                self.advance()
+                self.diag.warning(f"unsupported parameter port syntax near {token.text!r}", token.loc)
+                self.skip_to_comma_or_paren()
+            if not self.accept(","):
+                break
+        self.expect(")")
+        return params
+
+    def parse_port_list(self) -> list[A.Port]:
+        ports: list[A.Port] = []
+        direction = ""
+        if self.at(")"):
+            self.advance()
+            return ports
+        while self.peek().kind != "eof" and not self.at(")"):
+            if self.at_any(("input", "output", "inout", "ref")):
+                direction = self.advance().text
+            if self.at("."):
+                self.advance()
+                name = self.expect_ident().text
+                self.expect("(")
+                value = self.parse_expression() if not self.at(")") else None
+                self.expect(")")
+                ports.append(A.Port(direction=direction, name=name, default=value))
+            elif direction and (self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS)):
+                kind, range_, signed = self.parse_type_qualifiers()
+                while True:
+                    name = self.expect_ident().text
+                    ports.append(A.Port(direction=direction, name=name, kind=kind, range=range_, signed=signed))
+                    if not self.accept(","):
+                        break
+                    if self.at_any(("input", "output", "inout", "ref")):
+                        direction = self.advance().text
+                        kind, range_, signed = self.parse_type_qualifiers()
+                    elif self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
+                        kind, range_, signed = self.parse_type_qualifiers()
+            else:
+                name = self.expect_ident().text
+                ports.append(A.Port(direction=direction, name=name))
+            if not self.accept(","):
+                break
+        self.expect(")")
+        return ports
+
+    # ------------------------------------------------------------------ #
+    # Module items
+    # ------------------------------------------------------------------ #
+    def parse_module_item(self) -> list[A.ModuleItem]:
+        token = self.peek()
+        if token.text in ("parameter", "localparam"):
+            return self.parse_parameter_declaration()
+        if token.text in NET_TYPES or token.text in DECL_MODIFIERS:
+            return self.parse_net_declaration()
+        if token.text == "assign":
+            return [self.parse_continuous_assign()]
+        if token.text in PROCEDURAL_WORDS:
+            return [self.parse_procedural_block()]
+        if token.text in ASSERTION_WORDS:
+            return [A.AssertionDecl(assertion=self.parse_assertion(), loc=token.loc)]
+        if token.text == "generate":
+            return [self.parse_generate()]
+        if token.text in ("function", "task"):
+            return [self.parse_function_or_task()]
+        if token.text == ";":
+            self.advance()
+            return [A.EmptyItem(loc=token.loc)]
+        if token.text in ("specify", "endspecify", "default_nettype"):
+            self.advance()
+            return [A.EmptyItem(loc=token.loc)]
+        if token.text in ("initial", "always"):
+            return [self.parse_procedural_block()]
+        if token.kind in ("ident", "keyword") and not token.text.startswith("$"):
+            return [self.parse_instance()]
+        raise ParseError(f"unsupported module item {token.text!r}", token)
+
+    def parse_parameter_declaration(self) -> list[A.ModuleItem]:
+        start = self.advance()
+        kind = start.text
+        _, range_, signed = self.parse_type_qualifiers()
+        result: list[A.ParamDecl] = []
+        while True:
+            name = self.expect_ident().text
+            value = self.parse_expression() if self.accept("=") else A.Literal(Bits("x"))
+            result.append(A.ParamDecl(name=name, expr=value, range=range_, signed=signed, kind=kind, loc=start.loc))
+            if not self.accept(","):
+                break
+        self.expect(";")
+        return result
+
+    def parse_type_qualifiers(self) -> tuple[str, A.Range | None, bool]:
+        kind = ""
+        signed = False
+        while self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
+            token = self.advance()
+            if token.text in NET_TYPES:
+                kind = token.text
+            elif token.text == "signed":
+                signed = True
+            elif token.text == "unsigned":
+                signed = False
+        range_ = self.parse_range_opt()
+        return kind, range_, signed
+
+    def parse_range_opt(self) -> A.Range | None:
+        if not self.accept("["):
+            return None
+        left = self.parse_expression()
+        mode = ":"
+        if self.accept("+:"):
+            mode = "+:"
+        elif self.accept("-:"):
+            mode = "-:"
+        else:
+            self.expect(":")
+        right = self.parse_expression()
+        self.expect("]")
+        return A.Range(left=left, right=right, mode=mode)
+
+    def parse_net_declaration(self) -> list[A.ModuleItem]:
+        start = self.peek()
+        kind, range_, signed = self.parse_type_qualifiers()
+        names: list[str] = []
+        init: A.Expr | None = None
+        array: A.Range | None = None
+        while True:
+            names.append(self.expect_ident().text)
+            array = self.parse_range_opt() or array
+            if self.accept("="):
+                init = self.parse_expression()
+            if not self.accept(","):
+                break
+        self.expect(";")
+        return [A.Decl(kind=kind or "wire", names=names, range=range_, signed=signed, init=init, array=array, loc=start.loc)]
+
+    def parse_continuous_assign(self) -> A.ContinuousAssign:
+        start = self.expect("assign")
+        delay = self.parse_delay() if self.peek().text == "#" else None
+        target = self.parse_expression(stop_assignment=True)
+        self.expect("=")
+        value = self.parse_expression()
+        self.expect(";")
+        return A.ContinuousAssign(target=target, value=value, delay=delay, loc=start.loc)
+
+    def parse_procedural_block(self) -> A.ProceduralBlock:
+        start = self.advance()
+        kind = start.text
+        event: A.EventControl | None = None
+        if self.at("@"):
+            event = self.parse_event_control()
+        body = self.parse_statement()
+        return A.ProceduralBlock(kind=kind, body=body, event=event, loc=start.loc)
+
+    def parse_instance(self) -> A.InstanceDecl:
+        start = self.expect_ident()
+        module_name = start.text
+        params: list[tuple[str | None, A.Expr]] = []
+        connections: list[tuple[str | None, A.Expr | None]] = []
+        if self.accept("#"):
+            params = self.parse_override_list()
+        instances: list[tuple[str, A.Range | None]] = []
+        while True:
+            name = self.expect_ident().text
+            range_ = self.parse_range_opt()
+            if self.accept("("):
+                connections = self.parse_connection_list()
+            instances.append((name, range_))
+            if not self.accept(","):
+                break
+        self.expect(";")
+        return A.InstanceDecl(module=module_name, params=params, connections=connections,
+                              instances=instances, loc=start.loc)
+
+    def parse_override_list(self) -> list[tuple[str | None, A.Expr]]:
+        self.expect("(")
+        result: list[tuple[str | None, A.Expr]] = []
+        while not self.at(")") and self.peek().kind != "eof":
+            if self.accept("."):
+                name = self.expect_ident().text
+                self.expect("(")
+                value = self.parse_expression()
+                self.expect(")")
+                result.append((name, value))
+            else:
+                result.append((None, self.parse_expression()))
+            if not self.accept(","):
+                break
+        self.expect(")")
+        return result
+
+    def parse_connection_list(self) -> list[tuple[str | None, A.Expr | None]]:
+        result: list[tuple[str | None, A.Expr | None]] = []
+        if self.accept(".*"):
+            result.append((None, None))
+        while not self.at(")") and self.peek().kind != "eof":
+            if self.accept("."):
+                name = self.expect_ident().text
+                self.expect("(")
+                value = self.parse_expression() if not self.at(")") else None
+                self.expect(")")
+                result.append((name, value))
+            elif self.at(","):
+                result.append((None, None))
+            else:
+                result.append((None, self.parse_expression()))
+            if not self.accept(","):
+                break
+        self.expect(")")
+        return result
+
+    # ------------------------------------------------------------------ #
+    # Generate / functions
+    # ------------------------------------------------------------------ #
+    def parse_generate(self) -> A.GenerateDecl:
+        start = self.expect("generate")
+        items: list[A.ModuleItem] = []
+        genvar: str | None = None
+        init = cond = end_expr = step = None
+        kind = "generic"
+        label = ""
+        if self.at("for"):
+            kind = "for"
+            self.advance()
+            wrapped = self.accept("(")
+            if self.at("genvar"):
+                self.advance()
+            genvar = self.expect_ident().text
+            self.expect("=")
+            init = A.Assign(target=A.Identifier(name=genvar), value=self.parse_expression())
+            self.expect(";")
+            cond = self.parse_expression()
+            self.expect(";")
+            step_name = self.expect_ident().text
+            self.expect("=")
+            step = A.Assign(target=A.Identifier(name=step_name), value=self.parse_expression())
+            if wrapped:
+                self.expect(")")
+        elif self.at("if"):
+            kind = "if"
+            self.advance()
+            wrapped = self.accept("(")
+            cond = self.parse_expression()
+            if wrapped:
+                self.expect(")")
+        elif self.at("case"):
+            kind = "case"
+            self.advance()
+            wrapped = self.accept("(")
+            cond = self.parse_expression()
+            if wrapped:
+                self.expect(")")
+        else_items: list[A.ModuleItem] = []
+        in_else = False
+        while self.peek().kind != "eof" and not self.at("endgenerate"):
+            if self.at("else"):
+                self.advance()
+                in_else = True
+                continue
+            if self.at("begin"):
+                self.advance()
+                branch_label = ""
+                if self.accept(":"):
+                    branch_label = self.expect_ident().text
+                branch: list[A.ModuleItem] = []
+                while self.peek().kind != "eof" and not self.at("end"):
+                    try:
+                        branch.extend(self.parse_module_item())
+                    except ParseError as exc:
+                        self.report(exc)
+                        self.advance()
+                self.expect("end")
+                if in_else:
+                    else_items.extend(branch)
+                else:
+                    label = branch_label or label
+                    items.extend(branch)
+            elif self.at("end"):
+                self.advance()
+            else:
+                try:
+                    parsed = self.parse_module_item()
+                    (else_items if in_else else items).extend(parsed)
+                except ParseError as exc:
+                    self.report(exc)
+                    self.advance()
+        self.expect("endgenerate")
+        return A.GenerateDecl(items=items, else_items=else_items, genvar=genvar, init=init,
+                              cond=cond, end_expr=end_expr, step=step, label=label,
+                              kind=kind, loc=start.loc)
+
+    def parse_function_or_task(self) -> A.FunctionDecl | A.TaskDecl:
+        start = self.advance()
+        is_function = start.text == "function"
+        if self.at("automatic") or self.at("static"):
+            self.advance()
+        return_range: A.Range | None = None
+        return_kind = "logic"
+        signed = False
+        if is_function:
+            while self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
+                token = self.advance()
+                if token.text in NET_TYPES:
+                    return_kind = token.text
+                elif token.text == "signed":
+                    signed = True
+            return_range = self.parse_range_opt()
+        name = self.expect_ident().text
+        args: list[A.Decl] = []
+        if self.accept("("):
+            while not self.at(")") and self.peek().kind != "eof":
+                direction = "input"
+                if self.at_any(("input", "output", "inout", "ref")):
+                    direction = self.advance().text
+                kind, range_, arg_signed = self.parse_type_qualifiers()
+                names: list[str] = []
+                while True:
+                    names.append(self.expect_ident().text)
+                    if not self.accept(","):
+                        break
+                args.append(A.Decl(kind=kind or "logic", names=names, range=range_, signed=arg_signed))
+                if not self.accept(","):
+                    break
+            self.expect(")")
+        self.expect(";")
+        body = self.parse_block(expect_end=("endfunction" if is_function else "endtask"))
+        if is_function:
+            return A.FunctionDecl(name=name, args=args, body=body, return_range=return_range,
+                                  return_kind=return_kind, signed=signed, loc=start.loc)
+        return A.TaskDecl(name=name, args=args, body=body, loc=start.loc)
+
+    # ------------------------------------------------------------------ #
+    # Statements
+    # ------------------------------------------------------------------ #
+    def parse_statement(self) -> A.Stmt:
+        token = self.peek()
+        if token.text == "begin":
+            return self.parse_block()
+        if token.text == "fork":
+            return self.parse_block(expect_end="join")
+        if token.text == "if":
+            return self.parse_if()
+        if token.text in ("case", "casez", "casex"):
+            return self.parse_case()
+        if token.text == "for":
+            return self.parse_for()
+        if token.text == "while":
+            self.advance()
+            cond = self.parse_parenthesized_expr()
+            return A.WhileStmt(cond=cond, body=self.parse_statement(), loc=token.loc)
+        if token.text == "repeat":
+            self.advance()
+            count = self.parse_parenthesized_expr()
+            return A.RepeatStmt(count=count, body=self.parse_statement(), loc=token.loc)
+        if token.text == "forever":
+            self.advance()
+            return A.ForeverStmt(body=self.parse_statement(), loc=token.loc)
+        if token.text == "@":
+            event = self.parse_event_control()
+            event.body = self.parse_statement()
+            return event
+        if token.text == "#":
+            delay = self.parse_delay()
+            return A.DelayStmt(amount=delay, body=self.parse_statement(), loc=token.loc)
+        if token.text == "wait":
+            self.advance()
+            cond = self.parse_parenthesized_expr()
+            return A.WaitStmt(cond=cond, body=self.parse_statement(), loc=token.loc)
+        if token.text in ASSERTION_WORDS:
+            assertion = self.parse_assertion()
+            self.expect(";")
+            return assertion
+        if token.text == "return":
+            self.advance()
+            value = self.parse_expression() if not self.at(";") else None
+            self.expect(";")
+            return A.ReturnStmt(value=value, loc=token.loc)
+        if token.text == "break":
+            self.advance(); self.expect(";")
+            return A.BreakStmt(loc=token.loc)
+        if token.text == "continue":
+            self.advance(); self.expect(";")
+            return A.ContinueStmt(loc=token.loc)
+        if token.text == "->":
+            self.advance()
+            name = self.expect_ident().text
+            self.expect(";")
+            return A.ExprStmt(expr=A.Call(name="->" + name, args=[]), loc=token.loc)
+        if token.text == ";":
+            self.advance()
+            return A.Block(loc=token.loc)
+        if token.kind in ("ident", "keyword") and self.peek(1).text == ":" and token.text.startswith("label_"):
+            self.advance(); self.advance()
+            return A.LabelStmt(name=token.text, body=self.parse_statement(), loc=token.loc)
+
+        expr = self.parse_expression(stop_assignment=True)
+        if self.at("=") or self.at("<="):
+            op = self.advance().text
+            delay = None
+            if self.at("#"):
+                delay = self.parse_delay()
+            value = self.parse_expression()
+            self.expect(";")
+            return A.Assign(target=expr, value=value, blocking=(op == "="), delay=delay, loc=token.loc)
+        if self.at("++") or self.at("--"):
+            op = self.advance().text
+            self.expect(";")
+            return A.Assign(target=expr, value=A.Binary(op="+" if op == "++" else "-", left=expr,
+                                                        right=A.Literal(Bits.from_int(1, 1))), loc=token.loc)
+        self.expect(";")
+        return A.ExprStmt(expr=expr, loc=token.loc)
+
+    def parse_block(self, expect_end: str = "end") -> A.Block:
+        start = self.expect("begin") if expect_end == "end" else self.advance()
+        name = ""
+        if self.accept(":"):
+            name = self.expect_ident().text
+        statements: list[A.Stmt] = []
+        while self.peek().kind != "eof" and not self.at(expect_end):
+            before = self.pos
+            try:
+                statements.append(self.parse_statement())
+            except ParseError as exc:
+                self.report(exc)
+                self.skip_to_semicolon()
+            if self.pos == before:
+                self.advance()
+        self.expect(expect_end)
+        if self.at(":") and name:
+            self.advance()
+            self.expect_ident()
+        return A.Block(statements=statements, name=name, loc=start.loc)
+
+    def parse_if(self) -> A.IfStmt:
+        start = self.expect("if")
+        cond = self.parse_parenthesized_expr()
+        then_body = self.parse_statement()
+        else_body = None
+        if self.accept("else"):
+            # `else if` is handled naturally by parse_statement.
+            else_body = self.parse_statement()
+        return A.IfStmt(cond=cond, then_body=then_body, else_body=else_body, loc=start.loc)
+
+    def parse_case(self) -> A.CaseStmt:
+        start = self.advance()
+        kind = start.text
+        cond = self.parse_parenthesized_expr()
+        items: list[A.CaseItem] = []
+        default: A.Stmt | None = None
+        while self.peek().kind != "eof" and not self.at("endcase"):
+            if self.at("default"):
+                self.advance()
+                self.accept(":")
+                default = self.parse_statement()
+            else:
+                exprs = [self.parse_expression()]
+                while self.accept(","):
+                    exprs.append(self.parse_expression())
+                self.expect(":")
+                items.append(A.CaseItem(exprs=exprs, body=self.parse_statement()))
+        self.expect("endcase")
+        return A.CaseStmt(cond=cond, items=items, default=default, kind=kind, loc=start.loc)
+
+    def parse_for(self) -> A.ForStmt:
+        start = self.expect("for")
+        self.expect("(")
+        init: A.Stmt | None = None
+        if not self.at(";"):
+            init = self.parse_statement()
+        else:
+            self.advance()
+        cond = self.parse_expression() if not self.at(";") else None
+        self.expect(";")
+        step = None
+        if not self.at(")"):
+            step = self.parse_statement()
+        self.expect(")")
+        return A.ForStmt(init=init, cond=cond, step=step, body=self.parse_statement(), loc=start.loc)
+
+    def parse_assertion(self) -> A.AssertionStmt:
+        start = self.advance()
+        kind = start.text
+        clock: tuple[str, A.Expr] | None = None
+        is_property = False
+        if self.accept("property"):
+            is_property = True
+            # Concurrent assertions wrap the sampling event and the property
+            # in one set of parentheses: assert property (@(posedge clk) p);
+            wrapped = self.accept("(")
+            if self.at("@"):
+                control = self.parse_event_control()
+                if control.events:
+                    clock = control.events[0]
+            expr = self.parse_expression()
+            if wrapped:
+                self.expect(")")
+        else:
+            expr = self.parse_expression()
+        if self.at("else"):
+            self.advance()
+            action = self.parse_statement()
+        else:
+            action = None
+        return A.AssertionStmt(kind=kind, expr=expr, action=action, clock=clock, loc=start.loc,
+                               is_property=is_property)
+
+    def parse_event_control(self) -> A.EventControl:
+        start = self.expect("@")
+        events: list[tuple[str, A.Expr]] = []
+        if self.accept("("):
+            if self.accept("*"):
+                events.append(("change", A.Identifier(name("*"))))
+            else:
+                while not self.at(")") and self.peek().kind != "eof":
+                    kind = "change"
+                    if self.at_any(EVENT_WORDS):
+                        kind = self.advance().text
+                    expr = self.parse_expression()
+                    events.append((kind, expr))
+                    if not self.accept("or") and not self.accept(","):
+                        break
+            self.expect(")")
+        else:
+            events.append(("change", self.parse_expression()))
+        return A.EventControl(events=events, loc=start.loc)
+
+    def parse_delay(self) -> A.Expr:
+        self.expect("#")
+        if self.accept("("):
+            value = self.parse_expression()
+            self.expect(")")
+            return value
+        number = self.expect_ident() if self.peek().kind != "number" else self.advance()
+        if number.kind == "number" and isinstance(number.value, Bits):
+            return A.Literal(value=number.value, raw=number.text, loc=number.loc)
+        return A.Literal(value=Bits.from_int(int(number.text) if number.text.isdigit() else 0, 32),
+                         raw=number.text, loc=number.loc)
+
+    def parse_parenthesized_expr(self) -> A.Expr:
+        self.expect("(")
+        expr = self.parse_expression()
+        self.expect(")")
+        return expr
+
+    # ------------------------------------------------------------------ #
+    # Expressions
+    # ------------------------------------------------------------------ #
+    def parse_expression(self, min_prec: int = 0, stop_assignment: bool = False) -> A.Expr:
+        left = self.parse_unary()
+        while True:
+            token = self.peek()
+            op = token.text
+            if stop_assignment and op == "<=":
+                break
+            prec = BINARY_PRECEDENCE.get(op)
+            if prec is None or prec < min_prec:
+                break
+            self.advance()
+            next_prec = prec + 1 if op == "**" else prec
+            right = self.parse_expression(next_prec)
+            left = A.Binary(op=op, left=left, right=right, loc=token.loc)
+        if min_prec <= 0 and self.at("?") and not stop_assignment:
+            token = self.advance()
+            true_expr = self.parse_expression()
+            self.expect(":")
+            false_expr = self.parse_expression()
+            left = A.Ternary(cond=left, true_expr=true_expr, false_expr=false_expr, loc=token.loc)
+        return left
+
+    def parse_unary(self) -> A.Expr:
+        token = self.peek()
+        if token.text in UNARY_OPS:
+            self.advance()
+            return A.Unary(op=token.text, operand=self.parse_unary(), loc=token.loc)
+        return self.parse_postfix()
+
+    def parse_postfix(self) -> A.Expr:
+        expr = self.parse_primary()
+        while True:
+            if self.accept("."):
+                field = self.expect_ident().text
+                if isinstance(expr, A.Identifier):
+                    expr = A.Identifier(name=expr.name + "." + field, loc=expr.loc)
+                elif (
+                    isinstance(expr, A.Select)
+                    and isinstance(expr.base, A.Identifier)
+                    and isinstance(expr.index, A.Literal)
+                    and hasattr(expr.index.value, "to_uint")
+                ):
+                    index = expr.index.value.to_uint()
+                    expr = A.Identifier(name=f"{expr.base.name}[{index}].{field}", loc=expr.loc)
+                else:
+                    raise ParseError("field select on non-identifier", self.peek())
+            elif self.accept("["):
+                left = self.parse_expression()
+                if self.accept("+:"):
+                    mode = "+:"
+                elif self.accept("-:"):
+                    mode = "-:"
+                elif self.accept(":"):
+                    mode = ":"
+                else:
+                    expr = A.Select(base=expr, index=left, loc=expr.loc)
+                    self.expect("]")
+                    continue
+                right = self.parse_expression()
+                self.expect("]")
+                expr = A.Slice(base=expr, left=left, right=right, mode=mode, loc=expr.loc)
+            elif self.accept("("):
+                args: list[A.Expr] = []
+                while not self.at(")") and self.peek().kind != "eof":
+                    args.append(self.parse_expression())
+                    if not self.accept(","):
+                        break
+                self.expect(")")
+                if isinstance(expr, A.Call) and expr.name.startswith("$") and not expr.args:
+                    # System tasks are created as zero-argument calls by the
+                    # primary parser; attach the explicit argument list here.
+                    expr.args = args
+                elif isinstance(expr, A.Identifier):
+                    expr = A.Call(name=expr.name, args=args, loc=expr.loc)
+                else:
+                    raise ParseError("function call on non-identifier", self.peek())
+            else:
+                break
+        return expr
+
+    def parse_primary(self) -> A.Expr:
+        token = self.peek()
+        if token.kind == "number":
+            self.advance()
+            return A.Literal(value=token.value, raw=token.text, loc=token.loc)
+        if token.kind == "string":
+            self.advance()
+            return A.Literal(value=str(token.value), raw=token.text, loc=token.loc)
+        if token.kind in ("ident", "keyword"):
+            self.advance()
+            name = token.text
+            if name.startswith("$"):
+                # System tasks/functions are always calls, even with no
+                # parentheses (e.g. ``$finish;`` and ``$time``).
+                return A.Call(name=name, args=[], loc=token.loc)
+            while self.accept("."):
+                name += "." + self.expect_ident().text
+            return A.Identifier(name=name, loc=token.loc)
+        if self.accept("{"):
+            # Replication: {count{expr}} versus concatenation: {a, b}
+            if self.peek().kind == "number" or self.peek().text == "(":
+                saved = self.pos
+                count = self.parse_expression()
+                if self.accept("{"):
+                    item = self.parse_expression()
+                    while self.accept(","):
+                        item = A.Concat(items=[item, self.parse_expression()], loc=token.loc)
+                    self.expect("}")
+                    self.expect("}")
+                    return A.Replicate(count=count, item=item, loc=token.loc)
+                self.pos = saved
+            items = [self.parse_expression()]
+            while self.accept(","):
+                items.append(self.parse_expression())
+            self.expect("}")
+            return A.Concat(items=items, loc=token.loc)
+        if self.accept("("):
+            expr = self.parse_expression()
+            self.expect(")")
+            return expr
+        raise ParseError(f"unexpected token in expression: {token.text!r}", token)
+
+    # ------------------------------------------------------------------ #
+    def skip_to_semicolon(self) -> None:
+        while self.peek().kind != "eof" and not self.at(";"):
+            if self.at("endmodule") or self.at("end"):
+                return
+            self.advance()
+        self.accept(";")
+
+    def skip_to_comma_or_paren(self) -> None:
+        while self.peek().kind != "eof" and not self.at(",") and not self.at(")"):
+            self.advance()
+
+
+def parse_tokens(tokens: list[Token], diag: DiagnosticBag | None = None) -> A.SourceFile:
+    return Parser(tokens, diag).parse_source(tokens[0].loc.file if tokens else "<unknown>")

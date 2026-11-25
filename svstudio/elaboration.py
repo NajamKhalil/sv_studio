@@ -1,0 +1,483 @@
+"""Elaboration: build the module instance tree and wire up ports."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, fields, replace
+from typing import Any
+
+from . import ast as A
+from .context import Scope
+from .diagnostics import DiagnosticBag
+from .expressions import Evaluator
+from .logic import Bits
+from .signals import REG_KINDS, Signal
+
+DEFAULT_TIMESCALE = (1, "ns", 1, "ps")
+
+
+@dataclass
+class Instance:
+    module: A.ModuleDef
+    name: str
+    parent: "Instance | None"
+    design: "Design"
+    path: str
+    signals: dict[str, Signal] = field(default_factory=dict)
+    params: dict[str, Bits] = field(default_factory=dict)
+    children: dict[str, "Instance"] = field(default_factory=dict)
+    functions: dict[str, A.FunctionDecl] = field(default_factory=dict)
+    tasks: dict[str, A.TaskDecl] = field(default_factory=dict)
+    procedural_blocks: list[A.ProceduralBlock] = field(default_factory=list)
+    continuous_assigns: list[A.ContinuousAssign] = field(default_factory=list)
+    assertions: list[A.AssertionStmt] = field(default_factory=list)
+
+    @property
+    def root(self) -> "Instance":
+        return self.design.top
+
+    def __repr__(self) -> str:
+        return f"Instance({self.path})"
+
+
+@dataclass
+class Design:
+    modules: dict[str, A.ModuleDef]
+    top: Instance
+    instances: list[Instance]
+    all_signals: list[Signal]
+    time_unit: str
+    time_precision: str
+
+    def signal_by_path(self, path: str) -> Signal | None:
+        parts = [part for part in path.replace("$root.", "").split(".") if part]
+        if parts and parts[0] == self.top.name:
+            parts = parts[1:]
+        inst = self.top
+        for count in range(len(parts), 0, -1):
+            full = ".".join(parts[:count])
+            signal = inst.signals.get(full)
+            if signal is not None and count == len(parts):
+                return signal
+            child = inst.children.get(parts[0])
+            if child is None:
+                break
+            inst = child
+            parts = parts[1:]
+            if not parts:
+                break
+        return inst.signals.get(".".join(parts)) if parts else None
+
+
+def transform_ast(node: Any, transform) -> Any:
+    """Copy an AST subtree, applying *transform* to every identifier."""
+    if isinstance(node, A.Identifier):
+        return transform(node)
+    if isinstance(node, A.Node):
+        changes: dict[str, Any] = {}
+        for field_info in fields(node):
+            if field_info.name == "loc":
+                continue
+            changes[field_info.name] = transform_ast(getattr(node, field_info.name), transform)
+        return replace(node, **changes)
+    if isinstance(node, list):
+        return [transform_ast(value, transform) for value in node]
+    if isinstance(node, tuple):
+        return tuple(transform_ast(value, transform) for value in node)
+    return node
+
+
+def substitute_bindings(node: Any, bindings: dict[str, int]) -> Any:
+    """Replace genvar identifiers with literal values in an AST subtree."""
+
+    def transform(ident: A.Identifier) -> Any:
+        if ident.name in bindings:
+            return A.Literal(value=Bits.from_int(bindings[ident.name], 32), loc=ident.loc)
+        return ident
+
+    return transform_ast(node, transform)
+
+
+def declared_names(items: list[A.ModuleItem]) -> set[str]:
+    """Names introduced directly by a generate branch."""
+    names: set[str] = set()
+    for item in items:
+        if isinstance(item, A.Decl):
+            names.update(item.names)
+        elif isinstance(item, A.InstanceDecl):
+            names.update(name for name, _ in item.instances)
+        elif isinstance(item, (A.FunctionDecl, A.TaskDecl)):
+            names.add(item.name)
+    return names
+
+
+def qualify_name(name: str, prefix: str, names: set[str]) -> str:
+    head, sep, tail = name.partition(".")
+    if head not in names:
+        return name
+    qualified = f"{prefix}.{head}" if prefix else head
+    return qualified + (sep + tail if sep else "")
+
+
+def qualify_item(item: A.ModuleItem, prefix: str, names: set[str]) -> A.ModuleItem:
+    """Scope declarations from an unrolled generate branch under *prefix*."""
+    if not prefix or not names:
+        return item
+
+    def transform(ident: A.Identifier) -> A.Identifier:
+        new_name = qualify_name(ident.name, prefix, names)
+        return ident if new_name == ident.name else replace(ident, name=new_name)
+
+    qualified = transform_ast(item, transform)
+    if isinstance(qualified, A.Decl):
+        qualified.names = [qualify_name(name, prefix, names) for name in qualified.names]
+    if isinstance(qualified, A.InstanceDecl):
+        qualified.instances = [(qualify_name(name, prefix, names), range_) for name, range_ in qualified.instances]
+    if isinstance(qualified, A.GenerateDecl):
+        # Nested generate bodies are qualified by their own branch prefix.
+        qualified.items = item.items
+    return qualified
+
+
+def join_prefix(prefix: str, part: str) -> str:
+    return f"{prefix}.{part}" if prefix else part
+
+
+class Elaborator:
+    def __init__(
+        self,
+        sources: list[A.SourceFile],
+        top: str | None = None,
+        param_overrides: dict[str, int] | None = None,
+        timescale: tuple[int, str, int, str] | None = None,
+        diag: DiagnosticBag | None = None,
+    ):
+        self.sources = sources
+        self.requested_top = top
+        self.param_overrides = dict(param_overrides or {})
+        self.timescale = timescale
+        self.diag = diag if diag is not None else DiagnosticBag()
+        self.modules: dict[str, A.ModuleDef] = {}
+        self.instances: list[Instance] = []
+        self.signals: list[Signal] = []
+
+    # ------------------------------------------------------------------ #
+    def elaborate(self) -> Design:
+        for source in self.sources:
+            for module in source.modules:
+                if module.name in self.modules:
+                    self.diag.warning(f"duplicate module definition {module.name!r} ignored", module.loc)
+                else:
+                    self.modules[module.name] = module
+        if not self.modules:
+            self.diag.error("no modules found in the source files")
+            raise ValueError("no modules found")
+        top_name = self.requested_top or self.select_top()
+        if top_name not in self.modules:
+            self.diag.error(f"top module {top_name!r} was not found")
+            raise ValueError(f"top module {top_name!r} was not found")
+        timescale = self.timescale or next((s.timescale for s in self.sources if s.timescale), DEFAULT_TIMESCALE)
+        design = Design(
+            modules=self.modules,
+            top=None,  # type: ignore[arg-type]
+            instances=self.instances,
+            all_signals=self.signals,
+            time_unit=timescale[1],
+            time_precision=timescale[3],
+        )
+        top = self.create_instance(self.modules[top_name], top_name, None, "", design,
+                                   self.param_overrides, [])
+        design.top = top
+        if not self.instances:
+            self.diag.error("elaboration produced no instances")
+            raise ValueError("elaboration produced no instances")
+        return design
+
+    def select_top(self) -> str:
+        instantiated: set[str] = set()
+        for module in self.modules.values():
+            for item in module.items:
+                if isinstance(item, A.InstanceDecl):
+                    instantiated.add(item.module)
+        candidates = [name for name in self.modules if name not in instantiated]
+        if not candidates:
+            candidates = list(self.modules)
+        if len(candidates) > 1:
+            self.diag.warning(f"multiple possible top modules ({', '.join(candidates)}); using {candidates[0]}")
+        return candidates[0]
+
+    # ------------------------------------------------------------------ #
+    def create_instance(
+        self,
+        module: A.ModuleDef,
+        name: str,
+        parent: Instance | None,
+        path: str,
+        design: Design,
+        overrides: dict[str | int, int] | None,
+        connections: list[tuple[str | None, A.Expr | None]],
+    ) -> Instance:
+        overrides = dict(overrides or {})
+        instance = Instance(module=module, name=name, parent=parent, design=design,
+                            path=f"{path}.{name}" if path else name)
+        self.instances.append(instance)
+        scope = Scope(instance=instance)
+
+        # Parameters, in declaration order so later defaults can use earlier ones.
+        named_overrides = {key: value for key, value in overrides.items() if isinstance(key, str)}
+        positional = [value for key, value in overrides.items() if not isinstance(key, str)]
+        for index, param in enumerate(module.params):
+            if param.name in self.param_overrides:
+                value = Bits.from_int(int(self.param_overrides[param.name]), 32)
+            elif param.name in named_overrides:
+                value = Bits.from_int(int(named_overrides[param.name]), 32)
+            elif index < len(positional):
+                value = Bits.from_int(int(positional[index]), 32)
+            else:
+                value = Evaluator(scope).eval(param.expr)
+            if param.range is not None:
+                width = Evaluator(scope).eval_range(param.range)
+                value = value.resize(width, param.signed)
+            elif param.signed:
+                value = value.as_signed()
+            instance.params[param.name] = value
+
+        flat_items = self.expand_generates(module.items, instance, scope)
+        for item in flat_items:
+            if not isinstance(item, A.ParamDecl):
+                continue
+            if item.name in self.param_overrides:
+                value = Bits.from_int(int(self.param_overrides[item.name]), 32)
+            else:
+                value = Evaluator(scope).eval(item.expr)
+            if item.range is not None:
+                width = Evaluator(scope).eval_range(item.range)
+                value = value.resize(width, item.signed)
+            elif item.signed:
+                value = value.as_signed()
+            instance.params[item.name] = value
+        self.create_signals(instance, module, flat_items, scope)
+        self.collect_items(instance, flat_items)
+        self.connect_ports(instance, module, connections, parent, scope)
+        return instance
+
+    def create_signals(self, instance: Instance, module: A.ModuleDef, items: list[A.ModuleItem], scope: Scope) -> None:
+        declarations: dict[str, A.Decl] = {}
+        for item in items:
+            if isinstance(item, A.Decl):
+                for decl_name in item.names:
+                    declarations[decl_name] = item
+
+        for port in module.ports:
+            decl = declarations.get(port.name)
+            kind = port.kind or (decl.kind if decl else "wire")
+            range_ = port.range or (decl.range if decl else None)
+            signed = port.signed or (bool(decl and decl.signed))
+            width = Evaluator(scope).eval_range(range_)
+            if kind == "integer":
+                width, signed = 32, True
+            initial = decl.init if decl else port.default
+            self.add_signal(instance, port.name, width, signed, kind, initial, scope)
+
+        for item in items:
+            if not isinstance(item, A.Decl):
+                continue
+            for name in item.names:
+                if name in instance.signals:
+                    continue
+                if item.kind == "genvar":
+                    continue
+                width = Evaluator(scope).eval_range(item.range)
+                signed = item.signed
+                if item.kind == "integer":
+                    width, signed = 32, True
+                elif item.kind in ("time", "realtime"):
+                    width, signed = 64, False
+                elif item.kind == "real":
+                    width, signed = 64, False
+                self.add_signal(instance, name, width, signed, item.kind, item.init, scope)
+
+    def add_signal(
+        self,
+        instance: Instance,
+        name: str,
+        width: int,
+        signed: bool,
+        kind: str,
+        initial: A.Expr | None,
+        scope: Scope,
+    ) -> None:
+        value = Evaluator(scope).eval(initial) if initial is not None else None
+        signal = Signal(name=name, width=width, signed=signed, kind=kind or "wire",
+                        initial=value, path=f"{instance.path}.{name}")
+        instance.signals[name] = signal
+        self.signals.append(signal)
+
+    def collect_items(self, instance: Instance, items: list[A.ModuleItem]) -> None:
+        for item in items:
+            if isinstance(item, A.ProceduralBlock):
+                instance.procedural_blocks.append(item)
+            elif isinstance(item, A.ContinuousAssign):
+                instance.continuous_assigns.append(item)
+            elif isinstance(item, A.AssertionDecl):
+                if item.assertion is not None:
+                    instance.assertions.append(item.assertion)
+            elif isinstance(item, A.AssertionStmt):
+                instance.assertions.append(item)
+            elif isinstance(item, A.FunctionDecl):
+                instance.functions[item.name] = item
+            elif isinstance(item, A.TaskDecl):
+                instance.tasks[item.name] = item
+            elif isinstance(item, A.InstanceDecl):
+                self.instantiate_child(instance, item)
+
+    def instantiate_child(self, parent: Instance, item: A.InstanceDecl) -> None:
+        if item.module not in self.modules:
+            self.diag.error(f"module {item.module!r} instantiated but never defined", item.loc)
+            return
+        child_module = self.modules[item.module]
+        scope = Scope(instance=parent)
+        overrides: dict[str | int, int] = {}
+        for index, (name, expr) in enumerate(item.params):
+            value = Evaluator(scope).eval(expr).to_uint() or 0
+            overrides[name if name is not None else index] = value
+        for name, range_ in item.instances:
+            indices: list[int | None] = [None]
+            if range_ is not None:
+                left = Evaluator(scope).eval(range_.left).to_uint()
+                right = Evaluator(scope).eval(range_.right).to_uint()
+                if left is not None and right is not None:
+                    step = 1 if left <= right else -1
+                    indices = list(range(left, right + step, step))
+            for index in indices:
+                inst_name = f"{name}[{index}]" if index is not None else name
+                child = self.create_instance(child_module, inst_name, parent, parent.path, parent.design,
+                                             overrides, item.connections)
+                parent.children[inst_name] = child
+
+    def connect_ports(
+        self,
+        instance: Instance,
+        module: A.ModuleDef,
+        connections: list[tuple[str | None, A.Expr | None]],
+        parent: Instance | None,
+        scope: Scope,
+    ) -> None:
+        if parent is None:
+            return
+        ports = {port.name: port for port in module.ports}
+        positional = [port.name for port in module.ports]
+        for conn_name, expr in connections:
+            if conn_name is None and expr is None and not positional:
+                continue
+            if conn_name == "*" or (conn_name is None and expr is None and len(connections) == 1):
+                for port_name, port in ports.items():
+                    self.bind_port(instance, parent, port, A.Identifier(name=port_name))
+                positional.clear()
+                continue
+            if conn_name is not None:
+                port = ports.get(conn_name)
+                if port is None:
+                    self.diag.error(f"port {conn_name!r} not found in module {module.name}", None)
+                    continue
+            elif positional:
+                port_name = positional.pop(0)
+                port = ports[port_name]
+            else:
+                continue
+            if expr is None:
+                continue
+            self.bind_port(instance, parent, port, expr)
+
+    def bind_port(self, instance: Instance, parent: Instance, port: A.Port, expr: A.Expr) -> None:
+        child_path = f"{instance.path}.{port.name}"
+        child_ref = A.Identifier(name=child_path)
+        if port.direction in ("input", "inout"):
+            parent.continuous_assigns.append(A.ContinuousAssign(target=child_ref, value=expr))
+        if port.direction in ("output", "inout"):
+            parent.continuous_assigns.append(A.ContinuousAssign(target=expr, value=child_ref))
+
+    # ------------------------------------------------------------------ #
+    def expand_generates(
+        self,
+        items: list[A.ModuleItem],
+        instance: Instance,
+        scope: Scope,
+        prefix: str = "",
+        inherited_names: set[str] | None = None,
+    ) -> list[A.ModuleItem]:
+        """Unroll generate constructs and scope each branch by its label."""
+        inherited = set(inherited_names or set())
+        local_names = inherited | declared_names(items)
+        result: list[A.ModuleItem] = []
+        for item in items:
+            if not isinstance(item, A.GenerateDecl):
+                result.append(qualify_item(item, prefix, local_names))
+                continue
+            evaluator = Evaluator(scope)
+            label = item.label or "genblk"
+            if item.kind == "for" and item.genvar:
+                gen_scope = scope.child()
+                init_value = (
+                    evaluator.eval(item.init.value)
+                    if isinstance(item.init, A.Assign) and item.init.value is not None
+                    else evaluator.eval(item.init)
+                )
+                current = init_value.to_uint() or 0
+                gen_scope.genvars[item.genvar] = current
+                gen_evaluator = Evaluator(gen_scope)
+                step_stmt = item.step
+                step_value = gen_evaluator.eval(step_stmt.value) if isinstance(step_stmt, A.Assign) else None
+                step = (step_value.to_uint() if step_value is not None else None) or 1
+                for _ in range(10000):
+                    condition = gen_evaluator.eval(item.cond).to_uint()
+                    if not condition:
+                        break
+                    substituted = substitute_bindings(item.items, {item.genvar: current})
+                    branch_prefix = join_prefix(prefix, f"{label}[{current}]")
+                    result.extend(
+                        self.expand_generates(
+                            substituted,
+                            instance,
+                            scope,
+                            branch_prefix,
+                            local_names | declared_names(substituted),
+                        )
+                    )
+                    current += step
+                    gen_scope.genvars[item.genvar] = current
+            elif item.kind == "if":
+                condition = evaluator.eval(item.cond).to_uint()
+                if condition:
+                    branch_prefix = join_prefix(prefix, label)
+                    result.extend(
+                        self.expand_generates(
+                            item.items,
+                            instance,
+                            scope,
+                            branch_prefix,
+                            local_names | declared_names(item.items),
+                        )
+                    )
+                else:
+                    branch_prefix = join_prefix(prefix, label + "_else")
+                    result.extend(
+                        self.expand_generates(
+                            item.else_items,
+                            instance,
+                            scope,
+                            branch_prefix,
+                            local_names | declared_names(item.else_items),
+                        )
+                    )
+            else:
+                branch_prefix = join_prefix(prefix, label)
+                result.extend(
+                    self.expand_generates(
+                        item.items,
+                        instance,
+                        scope,
+                        branch_prefix,
+                        local_names | declared_names(item.items),
+                    )
+                )
+        return result

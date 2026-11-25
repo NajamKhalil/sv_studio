@@ -1,0 +1,495 @@
+"""Command line drivers: ``svstudio``, ``vcs`` and ``simv`` compatibility flow.
+
+The compile step writes a small JSON snapshot next to the generated simulator.
+The snapshot records the source files and options; ``simv`` re-elaborates the
+design on startup, which keeps the executable portable across machines that
+have sv_studio installed while still giving VCS-like ``vcs``/``simv`` usage.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterable, TextIO
+
+from . import __version__
+from .compiler import CompilationOptions, compile_sources
+from .diagnostics import DiagnosticBag
+from .kernel import Kernel
+
+SNAPSHOT_SUFFIX = ".svstudio.json"
+SOURCE_SUFFIXES = (".sv", ".v", ".svh", ".vh", ".vhd", ".vhdl")
+
+HELP = """sv_studio {version} - open-source SystemVerilog simulator
+
+Usage:
+  svstudio run [options] <file>...       Compile and simulate immediately
+  svstudio vcs [options] <file>...       Compile to a VCS-style simv executable
+  svstudio simv [options]                Run a previously compiled snapshot
+  svstudio <file>...                     Same as `svstudio run`
+
+Compile options:
+  -f, --filelist <file>    Read a Verilog/VCS style file list (may be nested)
+  -s, --top <module>       Top-level module name
+  -o, --output <name>      Generated simulator name (default: simv)
+  -l, --log <file>         Write compile/simulation messages to a log file
+  -P, --param NAME=VALUE   Override a top-level parameter
+  +incdir+dir1+dir2        Add include search directories
+  +define+NAME[=VALUE]     Define preprocessor macros
+  -timescale <unit>/<prec> Set the default timescale (e.g. 1ns/1ps)
+
+Runtime options:
+  -vcd, --vcd <file>       Write a VCD waveform
+  -max_time, --max-time <n> Stop after n time units
+  -seed <n>                Random seed for $random/$urandom
+  +NAME[=VALUE]            Plus argument visible to $test$plusargs
+  -R, --run                Run immediately after `vcs` compiles
+  --stats                  Print assertion statistics
+  --assert-exit            Exit non-zero when an assertion fails
+  -h, --help               Show this help
+  --version                Show the version
+""".format(version=__version__)
+
+
+class CliError(Exception):
+    """Raised for invalid command-line usage."""
+
+
+@dataclass
+class CliConfig:
+    files: list[str] = field(default_factory=list)
+    defines: dict[str, str] = field(default_factory=dict)
+    include_dirs: list[str] = field(default_factory=list)
+    top: str | None = None
+    params: dict[str | int, int] = field(default_factory=dict)
+    timescale: tuple[int, str, int, str] | None = None
+    output: str = "simv"
+    log: str | None = None
+    vcd: str | None = None
+    max_time: float | None = None
+    seed: int = 1
+    plusargs: set[str] = field(default_factory=set)
+    run_after_compile: bool = False
+    stats: bool = False
+    assert_exit: bool = False
+    snapshot: str | None = None
+
+
+class Tee:
+    """A minimal file-like object that writes to several streams."""
+
+    def __init__(self, *streams: TextIO):
+        self.streams = list(streams)
+
+    def write(self, text: str) -> int:
+        for stream in self.streams:
+            stream.write(text)
+        return len(text)
+
+    def flush(self) -> None:
+        for stream in self.streams:
+            stream.flush()
+
+
+def _parse_int(text: str, what: str) -> int:
+    try:
+        return int(text, 0)
+    except ValueError as exc:
+        raise CliError(f"invalid {what}: {text!r}") from exc
+
+
+def _parse_timescale(text: str) -> tuple[int, str, int, str]:
+    match = re.fullmatch(r"\s*(\d+)\s*(s|ms|us|ns|ps|fs)\s*/\s*(\d+)\s*(s|ms|us|ns|ps|fs)\s*", text)
+    if not match:
+        raise CliError(f"invalid timescale: {text!r}")
+    return int(match.group(1)), match.group(2), int(match.group(3)), match.group(4)
+
+
+def _read_filelist(path: str | Path, seen: set[Path] | None = None) -> list[str]:
+    """Read a file list, expanding nested ``-f`` entries."""
+    file = Path(path).resolve()
+    seen = seen if seen is not None else set()
+    if file in seen:
+        return []
+    seen.add(file)
+    if not file.is_file():
+        raise CliError(f"file list not found: {path}")
+    tokens: list[str] = []
+    for raw in file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("//") or line.startswith("#"):
+            continue
+        nested = re.match(r"^-[fF]\s+(.+)$", line)
+        if nested:
+            nested_path = Path(nested.group(1))
+            if not nested_path.is_absolute():
+                nested_path = file.parent / nested_path
+            tokens.extend(_read_filelist(nested_path, seen))
+            continue
+        if (
+            not line.startswith("-")
+            and not line.startswith("+")
+            and Path(line).suffix.lower() in SOURCE_SUFFIXES
+            and not Path(line).is_absolute()
+        ):
+            line = str((file.parent / line).resolve())
+        tokens.append(line)
+    return tokens
+
+
+def parse_options(argv: Iterable[str]) -> CliConfig:
+    """Parse a mixture of svstudio and VCS-style options."""
+    cfg = CliConfig()
+    queue = list(argv)
+    index = 0
+
+    def next_value(option: str) -> str:
+        nonlocal index
+        if index + 1 >= len(queue):
+            raise CliError(f"missing value for {option}")
+        index += 1
+        return queue[index]
+
+    while index < len(queue):
+        token = queue[index]
+        if token in ("-h", "--help"):
+            cfg.files.append("--help-requested")
+        elif token == "--version":
+            cfg.files.append("--version-requested")
+        elif token in ("-f", "-F", "--filelist"):
+            expanded = _read_filelist(next_value(token))
+            start = index - 1
+            queue[start : index + 1] = expanded
+            index = start
+            continue
+        elif token.startswith("-f=") or token.startswith("-F="):
+            expanded = _read_filelist(token.split("=", 1)[1])
+            queue[index : index + 1] = expanded
+            continue
+        elif token in ("-s", "--top", "-top"):
+            cfg.top = next_value(token)
+        elif token.startswith("-top="):
+            cfg.top = token.split("=", 1)[1]
+        elif token in ("-o", "--output"):
+            cfg.output = next_value(token)
+        elif token.startswith("-o=") or token.startswith("--output="):
+            cfg.output = token.split("=", 1)[1]
+        elif token in ("-l", "--log"):
+            cfg.log = next_value(token)
+        elif token in ("-P", "-p", "--param"):
+            assignment = next_value(token)
+            key, value = parse_param(assignment)
+            cfg.params[key] = value
+        elif token.startswith("--param=") or token.startswith("-P="):
+            key, value = parse_param(token.split("=", 1)[1])
+            cfg.params[key] = value
+        elif token in ("-timescale", "--timescale"):
+            cfg.timescale = _parse_timescale(next_value(token))
+        elif token.startswith("--timescale="):
+            cfg.timescale = _parse_timescale(token.split("=", 1)[1])
+        elif token in ("-vcd", "--vcd"):
+            cfg.vcd = next_value(token)
+        elif token.startswith("--vcd="):
+            cfg.vcd = token.split("=", 1)[1]
+        elif token in ("-max_time", "--max-time", "-max-time"):
+            cfg.max_time = float(_parse_int(next_value(token), "max time"))
+        elif token.startswith("--max-time="):
+            cfg.max_time = float(_parse_int(token.split("=", 1)[1], "max time"))
+        elif token == "-seed":
+            cfg.seed = _parse_int(next_value(token), "seed")
+        elif token.startswith("--seed="):
+            cfg.seed = _parse_int(token.split("=", 1)[1], "seed")
+        elif token in ("-R", "--run"):
+            cfg.run_after_compile = True
+        elif token == "--stats":
+            cfg.stats = True
+        elif token == "--assert-exit":
+            cfg.assert_exit = True
+        elif token == "--snapshot":
+            cfg.snapshot = next_value(token)
+        elif token.startswith("--snapshot="):
+            cfg.snapshot = token.split("=", 1)[1]
+        elif token.startswith("+incdir+"):
+            cfg.include_dirs.extend(part for part in token[len("+incdir+") :].split("+") if part)
+        elif token.startswith("+define+"):
+            for definition in token[len("+define+") :].split("+"):
+                if not definition:
+                    continue
+                name, sep, value = definition.partition("=")
+                cfg.defines[name] = value if sep else "1"
+        elif token.startswith("+"):
+            cfg.plusargs.add(token[1:])
+        elif token.startswith("-"):
+            raise CliError(f"unknown option: {token}")
+        else:
+            cfg.files.append(token)
+        index += 1
+    return cfg
+
+
+def parse_param(assignment: str) -> tuple[str | int, int]:
+    name, sep, value = assignment.partition("=")
+    if not sep:
+        raise CliError(f"parameter override must be NAME=VALUE: {assignment!r}")
+    number = _parse_int(value, "parameter value")
+    if name.isdigit():
+        return int(name), number
+    return name, number
+
+
+def compilation_options(cfg: CliConfig) -> CompilationOptions:
+    return CompilationOptions(
+        files=list(cfg.files),
+        defines=dict(cfg.defines),
+        include_dirs=list(cfg.include_dirs),
+        top=cfg.top,
+        params=dict(cfg.params),
+        timescale=cfg.timescale,
+    )
+
+
+def kernel_options(cfg: CliConfig) -> dict:
+    options: dict = {"seed": cfg.seed, "plusargs": set(cfg.plusargs)}
+    if cfg.vcd:
+        options["vcd"] = cfg.vcd
+    if cfg.max_time is not None:
+        options["max_time"] = cfg.max_time
+    return options
+
+
+def make_output(cfg: CliConfig) -> Tee | TextIO:
+    if not cfg.log:
+        return sys.stdout
+    log = Path(cfg.log)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    return Tee(sys.stdout, log.open("w", encoding="utf-8"))
+
+
+def report_diagnostics(bag: DiagnosticBag, stream: TextIO) -> None:
+    for diag in bag.items:
+        stream.write(diag.format() + "\n")
+    stream.flush()
+
+
+def compile_design(cfg: CliConfig, stream: TextIO):
+    diag = DiagnosticBag()
+    try:
+        return compile_sources(compilation_options(cfg), diag)
+    except Exception as exc:
+        report_diagnostics(diag, stream)
+        if not diag.has_errors():
+            stream.write(f"error: {exc}\n")
+        return None
+
+
+def simulate(cfg: CliConfig, stream: TextIO) -> int:
+    compilation = compile_design(cfg, stream)
+    if compilation is None:
+        return 1
+    report_diagnostics(compilation.diag, stream)
+    kernel = Kernel(compilation.design, options=kernel_options(cfg), stdout=stream, diag=compilation.diag)
+    code = kernel.run()
+    passes = sum(stats.get("pass", 0) for stats in kernel.assertion_stats.values())
+    failures = sum(stats.get("fail", 0) for stats in kernel.assertion_stats.values())
+    if cfg.stats or failures:
+        stream.write(f"assertions: {passes} passed, {failures} failed\n")
+    if cfg.assert_exit and failures:
+        code = 1
+    stream.flush()
+    return code
+
+
+def snapshot_data(cfg: CliConfig) -> dict:
+    params = {str(key): value for key, value in cfg.params.items()}
+    return {
+        "format": 1,
+        "version": __version__,
+        "compile": {
+            "files": [str(Path(path).resolve()) for path in cfg.files],
+            "defines": cfg.defines,
+            "include_dirs": [str(Path(path).resolve()) for path in cfg.include_dirs],
+            "top": cfg.top,
+            "params": params,
+            "timescale": list(cfg.timescale) if cfg.timescale else None,
+        },
+        "run": {
+            "vcd": cfg.vcd,
+            "max_time": cfg.max_time,
+            "seed": cfg.seed,
+            "plusargs": sorted(cfg.plusargs),
+            "stats": cfg.stats,
+            "assert_exit": cfg.assert_exit,
+        },
+    }
+
+
+def config_from_snapshot(snapshot_path: Path) -> CliConfig:
+    try:
+        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(f"cannot read snapshot {snapshot_path}: {exc}") from exc
+    if data.get("format") != 1:
+        raise CliError(f"unsupported snapshot format in {snapshot_path}")
+    compile_data = data.get("compile", {})
+    run_data = data.get("run", {})
+    cfg = CliConfig()
+    cfg.files = list(compile_data.get("files", []))
+    cfg.defines = dict(compile_data.get("defines", {}))
+    cfg.include_dirs = list(compile_data.get("include_dirs", []))
+    cfg.top = compile_data.get("top")
+    timescale = compile_data.get("timescale")
+    if timescale:
+        cfg.timescale = tuple(timescale)  # type: ignore[assignment]
+    for key, value in compile_data.get("params", {}).items():
+        cfg.params[int(key) if str(key).isdigit() else str(key)] = int(value)
+    cfg.vcd = run_data.get("vcd")
+    cfg.max_time = run_data.get("max_time")
+    cfg.seed = int(run_data.get("seed", 1))
+    cfg.plusargs = set(run_data.get("plusargs", []))
+    cfg.stats = bool(run_data.get("stats", False))
+    cfg.assert_exit = bool(run_data.get("assert_exit", False))
+    return cfg
+
+
+def write_simulator(cfg: CliConfig, snapshot_path: Path) -> Path:
+    """Write a small Python launcher with a .cmd sibling on Windows."""
+    output = Path(cfg.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    package_root = Path(__file__).resolve().parent.parent
+    launcher = (
+        f"#!{sys.executable}\n"
+        f"import sys\n"
+        f"sys.path.insert(0, {str(package_root)!r})\n"
+        f"from svstudio.cli import simv_main\n"
+        f"if __name__ == '__main__':\n"
+        f"    raise SystemExit(simv_main({str(snapshot_path)!r}, sys.argv[1:]))\n"
+    )
+    output.write_text(launcher, encoding="utf-8")
+    if sys.platform == "win32":
+        cmd = output.with_suffix(".cmd")
+        cmd.write_text(
+            f'@echo off\n"{sys.executable}" "{output}" %*\n',
+            encoding="utf-8",
+        )
+    try:
+        output.chmod(0o755)
+    except OSError:
+        pass
+    return output
+
+
+def vcs_main(argv: Iterable[str] | None = None) -> int:
+    try:
+        cfg = parse_options(argv if argv is not None else sys.argv[1:])
+    except CliError as exc:
+        sys.stderr.write(f"vcs: {exc}\n")
+        return 2
+    if "--help-requested" in cfg.files or "--version-requested" in cfg.files:
+        sys.stdout.write(HELP)
+        return 0
+    output = Path(cfg.output).resolve()
+    snapshot_path = output.parent / (output.name + SNAPSHOT_SUFFIX)
+    with ExitStack() as stack:
+        stream = make_output(cfg)
+        if hasattr(stream, "close") and stream is not sys.stdout:
+            stack.callback(stream.close)  # type: ignore[attr-defined]
+        diagnostics = DiagnosticBag()
+        try:
+            compile_sources(compilation_options(cfg), diagnostics)
+        except Exception as exc:
+            report_diagnostics(diagnostics, stream)
+            if not diagnostics.has_errors():
+                stream.write(f"error: {exc}\n")
+            return 1
+        report_diagnostics(diagnostics, stream)
+        snapshot_path.write_text(json.dumps(snapshot_data(cfg), indent=2), encoding="utf-8")
+        write_simulator(cfg, snapshot_path)
+        stream.write(f"sv_studio: generated {output}\n")
+        stream.flush()
+        if cfg.run_after_compile:
+            return simulate(cfg, stream)
+    return 0
+
+
+def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        runtime = parse_options(argv)
+        if runtime.files:
+            # simv takes no source files; treat them as a usage mistake.
+            raise CliError(f"unexpected argument: {runtime.files[0]}")
+        snapshot_path = Path(snapshot or runtime.snapshot or ("simv" + SNAPSHOT_SUFFIX))
+        cfg = config_from_snapshot(snapshot_path.resolve())
+        cfg.log = runtime.log
+        cfg.output = runtime.output
+        # Runtime options override the values captured at compile time.
+        if runtime.vcd:
+            cfg.vcd = runtime.vcd
+        if runtime.max_time is not None:
+            cfg.max_time = runtime.max_time
+        if runtime.seed != 1:
+            cfg.seed = runtime.seed
+        if runtime.plusargs:
+            cfg.plusargs |= runtime.plusargs
+        cfg.stats = cfg.stats or runtime.stats
+        cfg.assert_exit = cfg.assert_exit or runtime.assert_exit
+    except CliError as exc:
+        sys.stderr.write(f"simv: {exc}\n")
+        return 2
+    with ExitStack() as stack:
+        stream = make_output(cfg)
+        if hasattr(stream, "close") and stream is not sys.stdout:
+            stack.callback(stream.close)  # type: ignore[attr-defined]
+        return simulate(cfg, stream)
+
+
+def run_main(argv: Iterable[str] | None = None) -> int:
+    try:
+        cfg = parse_options(argv if argv is not None else sys.argv[1:])
+    except CliError as exc:
+        sys.stderr.write(f"svstudio: {exc}\n")
+        return 2
+    if "--help-requested" in cfg.files:
+        sys.stdout.write(HELP)
+        return 0
+    if "--version-requested" in cfg.files:
+        sys.stdout.write(f"sv_studio {__version__}\n")
+        return 0
+    cfg.files = [path for path in cfg.files if path not in ("--help-requested", "--version-requested")]
+    if not cfg.files:
+        sys.stderr.write("svstudio: no source files given\n")
+        return 2
+    with ExitStack() as stack:
+        stream = make_output(cfg)
+        if hasattr(stream, "close") and stream is not sys.stdout:
+            stack.callback(stream.close)  # type: ignore[attr-defined]
+        return simulate(cfg, stream)
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        sys.stdout.write(HELP)
+        return 0
+    command = args[0]
+    if command in ("-h", "--help", "help"):
+        sys.stdout.write(HELP)
+        return 0
+    if command == "--version":
+        sys.stdout.write(f"sv_studio {__version__}\n")
+        return 0
+    if command == "vcs":
+        return vcs_main(args[1:])
+    if command == "simv":
+        return simv_main(None, args[1:])
+    if command == "run":
+        return run_main(args[1:])
+    return run_main(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
