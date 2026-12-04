@@ -35,4 +35,4 @@ svstudio-desktop = "svstudio.desktop:launch_home"
 include = ["svstudio*"]
 
 [tool.setuptools.package-data]
-svstudio = ["py.typed", "examples/*.sv", "examples/*.f"]
+svstudio = ["py.typed", "examples/*.sv", "examples/*.f", "resources/*.json"]

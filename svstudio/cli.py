@@ -37,6 +37,7 @@ Usage:
   svstudio desktop                     Open the native desktop application
   svstudio demo [-gui=dve]              Run the installed counter example
   svstudio examples <directory>         Copy examples into a new project
+  svstudio dashboard                    Open the live VCS/DVE feature dashboard
   svstudio doctor [--desktop]           Check the installed runtime and resources
   vcs [VCS-style options] <file>...      Compile to a VCS-style simv executable
   ./simv [runtime options]               Run a previously compiled snapshot
@@ -619,6 +620,9 @@ def main(argv: Iterable[str] | None = None) -> int:
     if command == "desktop":
         from .desktop import launch_home
         return launch_home()
+    if command == "dashboard":
+        from .feature_dashboard import launch_feature_dashboard
+        return launch_feature_dashboard()
     if command == "demo":
         from .product import example_files
         return run_main([*example_files(), "-s", "tb", "--stats", *args[1:]])

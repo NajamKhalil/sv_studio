@@ -88,6 +88,36 @@ end''', "PASS")
         self.assertNotEqual(code, 0)
         self.assertIn("statement limit", output)
 
+    def test_force_release_overrides_drivers(self):
+        self.simulate('''logic [3:0] a; wire clk;
+assign clk = 0;
+initial begin
+  a = 4'b0011;
+  force a = 4'b1100;
+  a = 4'b0001;
+  #1 $display("forced=%b", a);
+  release a;
+  #1 $display("released=%b", a);
+  force clk = 1;
+  #1 $display("clk=%b", clk);
+  release clk;
+  #1 $display("clk2=%b", clk);
+  $finish;
+end''', "forced=1100\nreleased=0001\nclk=1\nclk2=0")
+
+    def test_basic_gate_primitives(self):
+        self.simulate('''logic a=1, b=0, y_and, y_nand, y_or, y_xor, y_not, y_buf;
+and (y_and, a, b);
+nand (y_nand, a, b);
+or (y_or, a, b);
+xor (y_xor, a, b);
+not (y_not, a);
+buf (y_buf, b);
+initial begin
+  #1 $display("and=%b nand=%b or=%b xor=%b not=%b buf=%b", y_and, y_nand, y_or, y_xor, y_not, y_buf);
+  $finish;
+end''', "and=0 nand=1 or=1 xor=1 not=0 buf=0")
+
     def test_x_edges(self):
         self.simulate('''logic clk; integer n=0;
 always @(posedge clk) n=n+1;

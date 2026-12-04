@@ -121,6 +121,17 @@ class Assign(Stmt):
 
 
 @dataclass
+class ForceStmt(Stmt):
+    target: Expr | None = None
+    value: Expr | None = None
+
+
+@dataclass
+class ReleaseStmt(Stmt):
+    target: Expr | None = None
+
+
+@dataclass
 class IfStmt(Stmt):
     cond: Expr | None = None
     then_body: Stmt | None = None
@@ -398,6 +409,14 @@ def walk_stmt(node: Node) -> Iterator[Stmt]:
             yield from walk_expr(node.value)
         if node.delay:
             yield from walk_expr(node.delay)
+    elif isinstance(node, ForceStmt):
+        if node.target:
+            yield from walk_expr(node.target)
+        if node.value:
+            yield from walk_expr(node.value)
+    elif isinstance(node, ReleaseStmt):
+        if node.target:
+            yield from walk_expr(node.target)
     elif isinstance(node, IfStmt):
         if node.cond:
             yield from walk_expr(node.cond)

@@ -1,0 +1,627 @@
+{
+  "meta": {
+    "date": "2026-12-04",
+    "purpose": "Curated VCS/DVE feature inventory used by the live dashboard. Statuses reflect source-side implementation after post-audit fixes.",
+    "scoring": {
+      "implemented": 1.0,
+      "partial": 0.5,
+      "broken": 0.25,
+      "no_op": 0.0,
+      "unverified": 0.0,
+      "missing": 0.0
+    },
+    "warning": "This is a best-effort inventory, not a licensed VCS differential. Percentages are weighted self-assessments, not certified conformance."
+  },
+  "areas": [
+    {
+      "name": "Compiler / HDL language",
+      "features": [
+        {
+          "name": "Lexer, source locations, syntax diagnostics",
+          "status": "partial",
+          "note": "Basic SV subset; unsupported syntax can produce recursion errors instead of clean diagnostics."
+        },
+        {
+          "name": "Preprocessor macros / `define / `undef",
+          "status": "partial",
+          "note": "Object-like macros; limited function-like support."
+        },
+        {
+          "name": "Includes and conditional compilation",
+          "status": "partial",
+          "note": "`include/`ifdef work; default_nettype/resetall/line are partial."
+        },
+        {
+          "name": "Filelists (-f/-F, nested)",
+          "status": "partial",
+          "note": "Simple whole-line tokenization; VCS token semantics differ."
+        },
+        {
+          "name": "Modules, ports, parameters, hierarchy",
+          "status": "partial",
+          "note": "Counter regression passes; config/library binding absent."
+        },
+        {
+          "name": "Generate for/if constructs",
+          "status": "partial",
+          "note": "Basic generate-for creates scoped signals."
+        },
+        {
+          "name": "Multiple roots / top selection",
+          "status": "partial",
+          "note": "Selects first uninstantiated candidate; warnings only."
+        },
+        {
+          "name": "Library resolution (-y/-v/+libext)",
+          "status": "missing",
+          "note": "Rejected by audit probe."
+        },
+        {
+          "name": "Native compiled executable / object generation",
+          "status": "missing",
+          "note": "JSON snapshot + Python/frozen launchers only."
+        },
+        {
+          "name": "Incremental / partition / distributed compile",
+          "status": "missing",
+          "note": "-Mupdate ignored; no native build cache."
+        },
+        {
+          "name": "Four-state values and initialization",
+          "status": "implemented",
+          "note": "logic/reg default X, bit coerces X/Z to 0 (audit fixed)."
+        },
+        {
+          "name": "Built-in integer type widths",
+          "status": "implemented",
+          "note": "byte/shortint/int/longint = 8/16/32/64 (audit fixed)."
+        },
+        {
+          "name": "Real / shortreal / realtime",
+          "status": "partial",
+          "note": "Stored as vectors; real arithmetic is incomplete."
+        },
+        {
+          "name": "Signedness and expression sizing",
+          "status": "partial",
+          "note": "Signed shifts fixed; context sizing not fully LRM compliant."
+        },
+        {
+          "name": "Packed vectors and bit/part selects",
+          "status": "partial",
+          "note": "Basic selection works; corner cases remain."
+        },
+        {
+          "name": "Static unpacked arrays / memories",
+          "status": "partial",
+          "note": "Minimal storage/read/write and $bits (audit added); no MDAArray/multi-dim."
+        },
+        {
+          "name": "Dynamic arrays, queues, associative arrays",
+          "status": "missing",
+          "note": "Rejected by audit probe."
+        },
+        {
+          "name": "Structs, unions, enums, typedef",
+          "status": "missing",
+          "note": "Rejected by audit probe."
+        },
+        {
+          "name": "Strings and string methods",
+          "status": "partial",
+          "note": "Literals become byte vectors; no string type methods."
+        },
+        {
+          "name": "Packages, imports, compilation units",
+          "status": "missing",
+          "note": "Rejected by audit probe."
+        },
+        {
+          "name": "Interfaces, modports, virtual interfaces",
+          "status": "missing",
+          "note": "Rejected by audit probe."
+        },
+        {
+          "name": "Classes, inheritance, polymorphism",
+          "status": "missing",
+          "note": "No object model."
+        },
+        {
+          "name": "Constrained randomization / randomize()",
+          "status": "missing",
+          "note": "No constraint solver; $random is not constrained randomization."
+        },
+        {
+          "name": "UVM libraries and methodology",
+          "status": "missing",
+          "note": "Class/interface/package prerequisites absent."
+        },
+        {
+          "name": "Tasks and functions",
+          "status": "partial",
+          "note": "Basic routines; task delays/outputs fixed; automatic/static/ref incomplete."
+        },
+        {
+          "name": "Procedural blocks, if/case/loops",
+          "status": "partial",
+          "note": "Core subset works; unique/priority semantics absent."
+        },
+        {
+          "name": "Fork/join, join_any, join_none",
+          "status": "missing",
+          "note": "Rejected by audit probe; no process groups."
+        },
+        {
+          "name": "Named events, mailboxes, semaphores",
+          "status": "missing",
+          "note": "No runtime models."
+        },
+        {
+          "name": "Initial / always / always_comb / always_ff / final",
+          "status": "partial",
+          "note": "final ordering/finish lifecycle fixed; driver rules incomplete."
+        },
+        {
+          "name": "Blocking / nonblocking assignment scheduling",
+          "status": "partial",
+          "note": "Basic NBA passes; full IEEE regions incomplete."
+        },
+        {
+          "name": "Full IEEE scheduling regions / clocking blocks / programs",
+          "status": "missing",
+          "note": "Active/inactive/NBA/postponed/time queues only."
+        },
+        {
+          "name": "Edge events and event expressions",
+          "status": "partial",
+          "note": "X/Z edge handling fixed; complex event expressions absent."
+        },
+        {
+          "name": "Time units / precision / mixed timescales",
+          "status": "partial",
+          "note": "Unit multiplier fixed; per-scope precision absent."
+        },
+        {
+          "name": "Gate / switch primitives and UDPs",
+          "status": "partial",
+          "note": "Basic and/nand/or/nor/xor/xnor/not/buf gates lowered to continuous assigns (added this session); switches/UDP absent."
+        },
+        {
+          "name": "Net strengths and resolution varieties",
+          "status": "partial",
+          "note": "Basic 4-state resolve only."
+        },
+        {
+          "name": "Specify / timing checks / SDF / pulse control",
+          "status": "missing",
+          "note": "No implementation."
+        },
+        {
+          "name": "Force / release / deassign",
+          "status": "partial",
+          "note": "force/release on variables, nets and selects implemented this session; deassign and persistent debugger controls absent."
+        },
+        {
+          "name": "System tasks and file I/O",
+          "status": "partial",
+          "note": "Common display/file tasks; read-mode fixed; many tasks unsupported."
+        },
+        {
+          "name": "Memory load tasks ($readmemh/$readmemb)",
+          "status": "missing",
+          "note": "Diagnosed as unsupported (no silent success)."
+        },
+        {
+          "name": "Plusarg querying and seeding",
+          "status": "partial",
+          "note": "Prefix matching fixed; VCS seed switch not implemented."
+        },
+        {
+          "name": "Save / restore / checkpoint / reseed",
+          "status": "missing",
+          "note": "Restart re-elaborates."
+        },
+        {
+          "name": "PLI / ACC / VPI / DPI / DirectC",
+          "status": "missing",
+          "note": "No native ABI; -P conflicts with parameter assignment."
+        },
+        {
+          "name": "VHDL / mixed HDL / SystemC / AMS",
+          "status": "missing",
+          "note": "File suffix acceptance is not language support."
+        },
+        {
+          "name": "Encrypted / protected IP",
+          "status": "missing",
+          "note": "No protection implementation."
+        }
+      ]
+    },
+    {
+      "name": "Simulation runtime / semantics",
+      "features": [
+        {
+          "name": "Delta-cycle kernel and time wheel",
+          "status": "partial",
+          "note": "Event-driven kernel with budget/time limits."
+        },
+        {
+          "name": "NBA and inactive/postponed regions",
+          "status": "partial",
+          "note": "#0/strobe/final/finish ordering fixed; not full IEEE."
+        },
+        {
+          "name": "Process suspension and resumability",
+          "status": "partial",
+          "note": "Task delays suspend; debugger pause/resume works."
+        },
+        {
+          "name": "Non-yielding process protection",
+          "status": "implemented",
+          "note": "Statement-limit guard added (audit fixed)."
+        },
+        {
+          "name": "Timescale multiplier",
+          "status": "implemented",
+          "note": "10ns/1ps now scales delays (audit fixed)."
+        },
+        {
+          "name": "Edge detection (X/Z transitions)",
+          "status": "implemented",
+          "note": "X->1 and X->0 edges handled (audit fixed)."
+        },
+        {
+          "name": "Unknown-ternary and signed-shift semantics",
+          "status": "implemented",
+          "note": "Bitwise merge and arithmetic shift (audit fixed)."
+        },
+        {
+          "name": "Unsupported task/construct diagnostics",
+          "status": "implemented",
+          "note": "Unknown system tasks now error; invalid UCLI diagnosed."
+        },
+        {
+          "name": "Read-only file safety",
+          "status": "implemented",
+          "note": "$fopen(\"r\") no longer truncates inputs (audit fixed)."
+        },
+        {
+          "name": "Assertion statistics and exit status",
+          "status": "partial",
+          "note": "Stats/-assert-exit work; generic runtime errors partially propagated."
+        },
+        {
+          "name": "Waveform VCD writer",
+          "status": "partial",
+          "note": "Flattens hierarchy and emits fixed 1ps timescale."
+        },
+        {
+          "name": "VCD reader (hierarchy, aliases, ticks)",
+          "status": "partial",
+          "note": "Used by native post-process viewer."
+        }
+      ]
+    },
+    {
+      "name": "Verification / advanced simulation",
+      "features": [
+        {
+          "name": "Immediate assertions",
+          "status": "partial",
+          "note": "Simple expressions + pass/else actions (audit fixed)."
+        },
+        {
+          "name": "Concurrent SVA (sequences/properties)",
+          "status": "partial",
+          "note": "|->, |=>, ##N minimal; one pending attempt only."
+        },
+        {
+          "name": "SVA sampled value functions / disable iff",
+          "status": "missing",
+          "note": "disable iff rejected by audit probe."
+        },
+        {
+          "name": "Code coverage (line/cond/branch/toggle/FSM)",
+          "status": "missing",
+          "note": "-cm rejected; no instrumentation/DB."
+        },
+        {
+          "name": "Functional coverage (covergroups/bins/crosses)",
+          "status": "missing",
+          "note": "Rejected by audit probe."
+        },
+        {
+          "name": "Coverage merge / URG / planning / closure",
+          "status": "missing",
+          "note": "No coverage DB or utilities."
+        },
+        {
+          "name": "Xprop / race elimination modes",
+          "status": "missing",
+          "note": "-xprop rejected."
+        },
+        {
+          "name": "UPF / native low-power simulation",
+          "status": "missing",
+          "note": "No power intent runtime."
+        },
+        {
+          "name": "Multicore / HyperSim-equivalent execution",
+          "status": "missing",
+          "note": "Single Python event loop."
+        },
+        {
+          "name": "Save/restore / DPO / ICO optimizations",
+          "status": "missing",
+          "note": "No optimization subsystem."
+        },
+        {
+          "name": "SDC-aware simulation",
+          "status": "missing",
+          "note": "No SDC model."
+        },
+        {
+          "name": "Vendor integrations (Verdi/VIP/Formal/ZeBu)",
+          "status": "missing",
+          "note": "No interoperability APIs."
+        },
+        {
+          "name": "Commercial-scale performance/capacity",
+          "status": "unverified",
+          "note": "No comparable designs or benchmarks."
+        }
+      ]
+    },
+    {
+      "name": "CLI / tooling",
+      "features": [
+        {
+          "name": "vcs / simv / svstudio / dve entry points",
+          "status": "implemented",
+          "note": "Installed PATH commands work."
+        },
+        {
+          "name": "Compile snapshot and launcher",
+          "status": "partial",
+          "note": "JSON source/options snapshot, not native binary."
+        },
+        {
+          "name": "Runtime overrides (vcd/seed/max_time/plusargs)",
+          "status": "partial",
+          "note": "Basic overrides work."
+        },
+        {
+          "name": "Minimal UCLI subset (run/quit/dumpfile/dumpvars)",
+          "status": "partial",
+          "note": "Audit added strict parsing; no full Tcl."
+        },
+        {
+          "name": "Unknown UCLI command diagnostics",
+          "status": "implemented",
+          "note": "Audit fixed."
+        },
+        {
+          "name": "Native VPD/FSDB/FST rejection",
+          "status": "implemented",
+          "note": "Clear diagnostic instead of fake VCD (audit fixed)."
+        },
+        {
+          "name": "VCS command option coverage (278 headings)",
+          "status": "partial",
+          "note": "13 partial, 13 ignored, 121 plusarg-only, 130 unsupported, 1 conflicting."
+        },
+        {
+          "name": "Coverage / library / Xprop CLI flags",
+          "status": "missing",
+          "note": "Rejected by audit probes."
+        },
+        {
+          "name": "DVE session (-session) loading",
+          "status": "missing",
+          "note": "Rejected by audit probe."
+        },
+        {
+          "name": "Utilities (urg, vcd2vpd, vpd2vcd, vlogan)",
+          "status": "missing",
+          "note": "No entry points."
+        },
+        {
+          "name": "Environment variable compatibility",
+          "status": "missing",
+          "note": "VCS_HOME/VCS_LOG/SNPS_SIM_DEFAULT_GUI etc. not handled."
+        },
+        {
+          "name": "Help / version / doctor / examples / demo",
+          "status": "implemented",
+          "note": "Productized CLI workflows."
+        },
+        {
+          "name": "Installed Windows product (PATH/Start Menu/uninstall)",
+          "status": "implemented",
+          "note": "Verified standalone installer."
+        },
+        {
+          "name": "CI release workflow",
+          "status": "implemented",
+          "note": "GitHub Actions build recipe present."
+        }
+      ]
+    },
+    {
+      "name": "DVE GUI / debug",
+      "features": [
+        {
+          "name": "Native application launch",
+          "status": "partial",
+          "note": "Tk windows + packaged runtime, not DVE UI parity."
+        },
+        {
+          "name": "DVE menu/toolbar/keybinding/layout parity",
+          "status": "missing",
+          "note": "Custom small toolbar and split panes."
+        },
+        {
+          "name": "Docking / linked views / persisted preferences",
+          "status": "missing",
+          "note": "Fixed layout."
+        },
+        {
+          "name": "Interactive run/pause/time-step/restart",
+          "status": "partial",
+          "note": "Works; non-yielding processes now guarded."
+        },
+        {
+          "name": "Absolute/relative time controls with units",
+          "status": "partial",
+          "note": "Integer design-unit stepping only."
+        },
+        {
+          "name": "Source-level step/next/finish/call stack",
+          "status": "missing",
+          "note": "No execution location tracker."
+        },
+        {
+          "name": "Line/signal/time/task/assertion breakpoints",
+          "status": "missing",
+          "note": "No breakpoint model."
+        },
+        {
+          "name": "Hierarchy browser and object list",
+          "status": "partial",
+          "note": "Basic tree + binary values."
+        },
+        {
+          "name": "Source view with active-line highlighting",
+          "status": "partial",
+          "note": "Lists loaded files; no execution highlight."
+        },
+        {
+          "name": "Interactive expression evaluation / watch",
+          "status": "partial",
+          "note": "get <signal> only."
+        },
+        {
+          "name": "Deposit / force / release controls",
+          "status": "missing",
+          "note": "Console has no deposit/force commands."
+        },
+        {
+          "name": "DVE Tcl command language / session scripts",
+          "status": "missing",
+          "note": "str.split dispatcher only."
+        },
+        {
+          "name": "Save/load sessions, layouts, signal groups",
+          "status": "missing",
+          "note": "No persistence."
+        },
+        {
+          "name": "Live waveform drawing",
+          "status": "partial",
+          "note": "Canvas segments from signal history."
+        },
+        {
+          "name": "Post-process VCD zoom/scroll/cursor",
+          "status": "partial",
+          "note": "Single cursor; basic zoom."
+        },
+        {
+          "name": "Multiple markers / deltas / search",
+          "status": "missing",
+          "note": "No measurement system."
+        },
+        {
+          "name": "Radix / signed / enum / analog display",
+          "status": "missing",
+          "note": "Binary-oriented drawing."
+        },
+        {
+          "name": "X/Z rendering and delta/glitch views",
+          "status": "partial",
+          "note": "Z drawn low; same-tick history collapsed."
+        },
+        {
+          "name": "Bus expansion / virtual signals / expressions",
+          "status": "missing",
+          "note": "No waveform expression model."
+        },
+        {
+          "name": "Waveform grouping / reordering / save lists",
+          "status": "missing",
+          "note": "Selection/add only."
+        },
+        {
+          "name": "Waveform comparison / difference reports",
+          "status": "missing",
+          "note": "No compare engine."
+        },
+        {
+          "name": "VPD native read/write / live tracking",
+          "status": "missing",
+          "note": "Not implemented."
+        },
+        {
+          "name": "FSDB / FST interoperability",
+          "status": "missing",
+          "note": "Explicitly rejected."
+        },
+        {
+          "name": "Full VCD hierarchy round trip",
+          "status": "partial",
+          "note": "Writer flattens scope and fixes timescale."
+        },
+        {
+          "name": "Scalable trace loading / indexing",
+          "status": "missing",
+          "note": "Loads whole file; draws all segments."
+        },
+        {
+          "name": "List / value history window",
+          "status": "missing",
+          "note": "No equivalent."
+        },
+        {
+          "name": "Memory / MDA window and editor",
+          "status": "missing",
+          "note": "No memory view."
+        },
+        {
+          "name": "Design / path schematics, fanin/fanout",
+          "status": "missing",
+          "note": "No connectivity renderer."
+        },
+        {
+          "name": "Drivers / loads and X-cause tracing",
+          "status": "missing",
+          "note": "No tracing engine."
+        },
+        {
+          "name": "Assertion browser / attempt trace",
+          "status": "missing",
+          "note": "Text messages only."
+        },
+        {
+          "name": "Testbench object / thread debugging",
+          "status": "missing",
+          "note": "No class/process inspector."
+        },
+        {
+          "name": "Multiple design/database comparisons",
+          "status": "missing",
+          "note": "One design per window."
+        },
+        {
+          "name": "Integrated edit / build / project workflow",
+          "status": "partial",
+          "note": "Welcome opens files; no integrated project model."
+        },
+        {
+          "name": "Help / documentation integration",
+          "status": "partial",
+          "note": "CLI help + external Markdown."
+        }
+      ]
+    }
+  ]
+}

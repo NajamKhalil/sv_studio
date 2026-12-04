@@ -2,7 +2,8 @@
 from pathlib import Path
 
 root = Path(SPECPATH).parent.parent
-data = [(str(root / "svstudio" / "examples"), "svstudio/examples")]
+data = [(str(root / "svstudio" / "examples"), "svstudio/examples"),
+        (str(root / "svstudio" / "resources"), "svstudio/resources")]
 cli = Analysis([str(root / "packaging/windows/entry.py")],
                pathex=[str(root)], datas=data)
 gui = Analysis([str(root / "packaging/windows/desktop_entry.py")],

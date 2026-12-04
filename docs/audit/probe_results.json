@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-04T18:11:51.903845+00:00",
+  "date": "2026-12-04T18:42:53.694581+00:00",
   "runtime": "source checkout",
   "scope": "Targeted audit probes, not exhaustive conformance or VCS differential testing",
   "summary": {
-    "MATCH": 26,
-    "REJECTED": 14,
+    "MATCH": 28,
+    "REJECTED": 12,
     "UNVERIFIED_ACCEPTANCE": 1
   },
   "results": [
@@ -210,7 +210,7 @@
       "returncode": 0,
       "stdout": "",
       "stderr": "",
-      "artifact_text": "$date\n    2026-12-04 23:11:48\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
+      "artifact_text": "$date\n    2026-12-04 23:42:50\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
       "status": "MATCH"
     },
     {
@@ -309,19 +309,19 @@
       "id": "gate_primitive",
       "expected": "a=1",
       "source": "module tb;\nwire a; not n(a,1'b0); initial begin #1 $display(\"a=%b\",a); $finish; end\nendmodule\n",
-      "returncode": 1,
-      "stdout": "tb.sv:2:9: error: module 'not' instantiated but never defined\n",
+      "returncode": 0,
+      "stdout": "a=1\n",
       "stderr": "",
-      "status": "REJECTED"
+      "status": "MATCH"
     },
     {
       "id": "force_release",
       "expected": "a=1",
       "source": "module tb;\nlogic a; initial begin a=0; force a=1; $display(\"a=%b\",a); release a; $finish; end\nendmodule\n",
-      "returncode": 1,
-      "stdout": "tb.sv:2:35: error: expected ';', found 'a'\ntb.sv:2:68: error: expected ';', found 'a'\n",
+      "returncode": 0,
+      "stdout": "a=1\n",
       "stderr": "",
-      "status": "REJECTED"
+      "status": "MATCH"
     },
     {
       "id": "coverage_cli",

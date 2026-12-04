@@ -23,37 +23,50 @@ The audit identified correctness bugs in accepted code, not just absent
 advanced features. It supersedes the earlier implication that the passing
 44-test suite established a sound simulation baseline.
 
-### Post-audit fixes (2026-12-04, same session)
+### Post-audit fixes and live dashboard (2026-12-04, same session)
 
 Implemented and regression-tested fixes for high-impact correctness defects
 found by the audit (source-side; installed binaries not rebuilt):
 
 - $fopen read modes no longer truncate existing files; invalid/missing opens return 0.
 - Unknown/unsupported system tasks now produce diagnostics and nonzero exit.
-- logic/reg defaults initialize to X; it defaults to 0 and coerces X/Z to 0.
-- Integer type widths fixed (yte/shortint/int/longint = 8/16/32/64).
+- logic/reg defaults initialize to X; bit defaults to 0 and coerces X/Z to 0.
+- Integer type widths fixed (byte/shortint/int/longint = 8/16/32/64).
 - Separate declarators keep independent initializers.
 - Unbased unsized literals ('0/'1/'x/'z) fill by context width.
 - Unknown-condition ternary merges bitwise when branches agree.
 - Signed >>> uses arithmetic shift for signed operands.
-- Scheduler/lifecycle: #0 inactive region, $strobe postponed, inal runs at close,
+- Scheduler/lifecycle: #0 inactive region, $strobe postponed, final runs at close,
   $finish stops current block, NBA/event ordering corrected.
 - Task body delays suspend when called as statements; output args copied back.
 - posedge/negedge treat X/Z edges conservatively.
-- $test prefix matching fixed.
+- $test$plusargs prefix matching fixed.
 - Timescale multiplier applied (e.g. 10ns/1ps).
-- Assertion pass-action syntax (ssert(...) stmt;, ssert(...) else ...) accepted.
+- Assertion pass-action syntax (assert(...) stmt;, assert(...) else ...) accepted.
 - Minimal unpacked memory storage/read/write and $bits(memory) support added.
-- UCLI script handling: 
-un [N], quit/exit/finish, dumpfile/dumpvars subset;
+- UCLI script handling: run [N], quit/exit/finish, dumpfile/dumpvars subset;
   invalid commands and native VPD/FSDB/FST dump requests are diagnosed.
 - Non-yielding-process statement-limit guard added (prevents forever-zero-time hangs).
+- force/release implemented for variables, nets and bit/part selects; forced value
+  overrides drivers until release (first newly added missing feature).
+- Basic gate primitives (and/nand/or/nor/xor/xnor/not/buf) lowered to continuous
+  assigns; constant continuous assigns no longer loop forever (second new feature).
 
-Current targeted probe status after fixes: **26 MATCH, 14 REJECTED, 1 UNVERIFIED_ACCEPTANCE, 0 MISMATCH, 0 TIMEOUT**.
+Live native feature dashboard added:
+- svstudio dashboard opens a Tk window (no browser/HTML).
+- Inventory: docs/audit/feature_matrix.json (117 features in 5 areas).
+- Weighted score: implemented 1.0, partial 0.5, broken 0.25, missing/no-op/unverified 0.
+- Current self-assessment: **32.1% overall**; Compiler/HDL 30.7%, Runtime 75.0%,
+  Verification 7.7%, CLI 57.1%, DVE GUI 17.6%. This is not certified conformance.
+- Refresh re-reads evidence; "Re-run audit" reruns bounded probes in background;
+  Export CSV writes the full matrix. Packaged fallback copies live in
+  svstudio/resources and are included in wheel and Windows build.
+
+Current targeted probe status after fixes: **28 MATCH, 12 REJECTED, 1 UNVERIFIED_ACCEPTANCE, 0 MISMATCH, 0 TIMEOUT**.
 Remaining REJECTED items are missing major subsystems (packages/imports, interfaces,
 classes/randomization, structs/enums, dynamic arrays/queues, fork/join/process control,
-covergroups/coverage DB/CLI, full SVA/disable iff, gate primitives/UDP, force/release,
-DVE sessions, etc.). Full VCS/DVE parity is still not achieved.
+covergroups/coverage DB/CLI, full SVA/disable iff, switch primitives/UDP, coverage/library/Xprop
+CLI flags, DVE sessions, etc.). Full VCS/DVE parity is still not achieved.
 
 Productization of the native desktop/CLI application on Windows is complete for
 this milestone. **The standalone application is built, verified and installed
@@ -218,17 +231,30 @@ See `docs/VCS_PARITY.md` for research sources and baseline requirements,
 
 ## Exact next development steps
 
-1. Address audit A01: `$fopen` read mode must never truncate an input file.
-   Add read/append/write and failed-open regressions using temporary files.
-2. Address A02/A15: explicitly diagnose unsupported system tasks and propagate
-   runtime failures to exit status. Do not silently return zero.
-3. Fix type widths/defaults/coercion and declarator/memory storage (A03/A04).
-4. Fix scheduling/lifecycle/task suspension/timescales and bounded execution
-   (A05/A06/A07) before claiming reliable interactive debugging.
-5. Then implement shared debugger commands, real UCLI/Tcl, source breakpoints,
-   force/release and session persistence.
-6. Use the audit matrix for remaining HDL/UVM/SVA/coverage/DVE/native compiler
-   work. Rebuild and upgrade installed binaries only after relevant checks pass.
+Steps 1-6 below were completed in the post-audit fix session; keep them for
+traceability. Continue from step 7 for new feature work.
+
+1. DONE: `$fopen` read mode no longer truncates input; read/write/append regressions.
+2. DONE: unsupported system tasks diagnosed; runtime errors set exit status.
+3. DONE: type widths/defaults/coercion and declarator/memory basics.
+4. DONE: scheduling/lifecycle/task suspension/timescales and bounded execution.
+5. PARTIAL: shared debugger commands remain; force/release now implemented.
+6. DONE: audit matrix and live dashboard created; installed binaries not rebuilt.
+
+Next missing features, one at a time (update the dashboard matrix after each):
+
+7. DONE: force/release for variables, nets and selects.
+8. DONE: basic gate primitives (and/nand/or/nor/xor/xnor/not/buf).
+9. Parameterized/function-like macros and `default_nettype/`resetall directives
+   (small preprocessor increment; add frontend tests).
+10. `enum` and packed `struct` declarations with typedef (AST + elaboration tests).
+11. Queues/dynamic arrays with size, push_back, pop_front and indexing.
+12. Coverage counters with `-cm` instrumentation and a minimal coverage DB/URG.
+13. DVE source breakpoints and shared debugger command layer, then session save/load.
+14. Rebuild/upgrade the installed Windows binaries after the relevant checks pass.
+
+Keep updating this handoff and the dashboard matrix at each milestone. Do not
+erase failed audit evidence without recording which change and regression resolves it.
 
 Keep updating this handoff at each milestone. Do not erase failed audit evidence
 without recording which implementation change and regression resolves it.

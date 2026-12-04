@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Iterator
 from . import ast as A
 from .context import BreakSignal, ContinueSignal, ReturnSignal, Scope
 from .diagnostics import DiagnosticBag
-from .expressions import Evaluator, write_lvalue
+from .expressions import Evaluator, resolve_base_signal, slice_positions, write_lvalue
 from .kernel import DelayWait, EventWait, Process, Wait, TIME_UNIT_FS
 from .logic import Bits, case_compare
 from .signals import Signal
@@ -37,6 +37,47 @@ def execute_stmt(
     if isinstance(stmt, A.Block):
         for child in stmt.statements:
             yield from execute_stmt(child, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, (A.ForceStmt, A.ReleaseStmt)):
+        target = stmt.target
+        signal = None
+        if isinstance(target, A.Identifier):
+            if scope.find_local(target.name) is not None:
+                diag.error("force/release requires a signal, not a local variable", stmt.loc)
+                return
+            signal = scope.resolve_signal(target.name)
+        else:
+            signal = resolve_base_signal(target, scope)
+        if signal is None:
+            diag.error("force/release target is not a resolvable signal", stmt.loc)
+            return
+        if isinstance(stmt, A.ReleaseStmt):
+            signal.release_value()
+            return
+        value = ev.eval(stmt.value)
+        if isinstance(target, A.Identifier):
+            signal.force_value(value)
+            return
+        current = signal.forced if signal.forced is not None else signal.value
+        text = list(current.text)
+        if isinstance(target, A.Select):
+            index = ev.eval(target.index).to_uint()
+            if index is None or index >= signal.width:
+                return
+            text[-1 - index] = value.text[-1]
+        elif isinstance(target, A.Slice):
+            left = ev.eval(target.left).to_uint()
+            right = ev.eval(target.right).to_uint()
+            if left is None or right is None:
+                return
+            start, width, _ = slice_positions(left, right, target.mode, signal.width)
+            for offset in range(width):
+                pos = start + offset
+                if 0 <= pos < signal.width:
+                    source = (-1 - pos) % len(value.text) if value.width == 1 else -1 - offset
+                    text[-1 - pos] = value.text[source]
+        signal.force_value(Bits("".join(text)))
         return
 
     if isinstance(stmt, A.Assign):
@@ -266,6 +307,7 @@ def build_processes(kernel: "Kernel") -> None:
 def make_continuous_generator(item: A.ContinuousAssign, scope: Scope, kernel: "Kernel"):
     def generator():
         ev = Evaluator(scope, kernel)
+        first = True
         while True:
             value = ev.eval(item.value)
             try:
@@ -277,12 +319,19 @@ def make_continuous_generator(item: A.ContinuousAssign, scope: Scope, kernel: "K
             # the target would create a zero-delay self-triggering loop.
             names = _read_names(item.value)
             triggers = [("change", sig) for sig in _signals_for(names, scope)]
-            if item.delay is not None:
+            if first:
+                # Other continuous drivers may have resolved signals before this
+                # process installed its listeners; re-evaluate in the inactive
+                # region once so initial values are not missed.
+                first = False
+                yield DelayWait(0)
+            elif item.delay is not None:
                 yield DelayWait(kernel.delay_to_fs(ev.eval(item.delay)))
             elif triggers:
                 yield EventWait(triggers)
             else:
-                yield DelayWait(kernel.time_unit_fs)
+                # A constant RHS has no sensitivity: drive it once and stop.
+                return
     return generator()
 
 

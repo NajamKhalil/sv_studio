@@ -31,6 +31,7 @@ class Signal:
         self.kind = kind
         self.path = path or name
         self.drivers: dict[object, Bits] = {}
+        self.forced: Bits | None = None
         self.listeners: list[Callable[[], None]] = []
         self.kernel = None
         self.vcd_enabled = True
@@ -58,6 +59,8 @@ class Signal:
             self.listeners.remove(callback)
 
     def resolve_value(self) -> Bits:
+        if self.forced is not None:
+            return self.forced
         if not self.drivers:
             return self.value
         if self.is_variable or len(self.drivers) == 1:
@@ -70,6 +73,30 @@ class Signal:
         if driver in self.drivers:
             del self.drivers[driver]
         self.drivers[driver] = normalized
+        if self.forced is not None:
+            return
+        new_value = self.resolve_value()
+        if new_value == self.value:
+            return
+        self.previous_value = self.value
+        self.value = new_value
+        self.notify()
+
+    def force_value(self, value: Bits) -> None:
+        """Apply a persistent force that overrides all drivers until release."""
+        normalized = self.normalize(value)
+        self.forced = normalized
+        if normalized == self.value:
+            return
+        self.previous_value = self.value
+        self.value = normalized
+        self.notify()
+
+    def release_value(self) -> None:
+        """Remove a force and restore the driver-resolved value."""
+        if self.forced is None:
+            return
+        self.forced = None
         new_value = self.resolve_value()
         if new_value == self.value:
             return
@@ -79,12 +106,7 @@ class Signal:
 
     def force(self, value: Bits) -> None:
         """Set the resolved value directly (used during initialisation)."""
-        normalized = self.normalize(value)
-        if normalized == self.value:
-            return
-        self.previous_value = self.value
-        self.value = normalized
-        self.notify()
+        self.force_value(value)
 
     def notify(self) -> None:
         for callback in list(self.listeners):

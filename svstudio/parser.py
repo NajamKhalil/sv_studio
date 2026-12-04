@@ -33,6 +33,7 @@ UNARY_OPS = frozenset(("+", "-", "~", "!", "&", "|", "^", "~&", "~|", "^~", "~^"
 EVENT_WORDS = frozenset(("posedge", "negedge", "edge"))
 ASSERTION_WORDS = frozenset(("assert", "assume", "cover", "restrict"))
 PROCEDURAL_WORDS = frozenset(("initial", "always", "always_ff", "always_comb", "always_latch", "final"))
+GATE_PRIMITIVES = frozenset("and nand or nor xor xnor not buf".split())
 
 
 class ParseError(Exception):
@@ -239,6 +240,8 @@ class Parser:
             return self.parse_net_declaration()
         if token.text == "assign":
             return [self.parse_continuous_assign()]
+        if token.text in GATE_PRIMITIVES:
+            return self.parse_gate_primitive()
         if token.text in PROCEDURAL_WORDS:
             return [self.parse_procedural_block()]
         if token.text in ASSERTION_WORDS:
@@ -258,6 +261,50 @@ class Parser:
         if token.kind in ("ident", "keyword") and not token.text.startswith("$"):
             return [self.parse_instance()]
         raise ParseError(f"unsupported module item {token.text!r}", token)
+
+    def parse_gate_primitive(self) -> list[A.ModuleItem]:
+        """Lower simple gate primitives into continuous assignments.
+
+        Supports and/nand/or/nor/xor/xnor (first terminal is the output) and
+        not/buf (last terminal is the output). Delays are accepted but ignored.
+        """
+        start = self.advance()
+        kind = start.text
+        if self.at("#"):
+            self.parse_delay()
+        if self.peek().kind == "ident" and not self.at("("):
+            self.advance()  # optional instance name: not n(out, in)
+        self.expect("(")
+        terms: list[A.Expr] = []
+        while not self.at(")") and self.peek().kind != "eof":
+            terms.append(self.parse_expression(stop_assignment=True))
+            if not self.accept(","):
+                break
+        self.expect(")")
+        if self.peek().kind == "ident" and not self.at(";"):
+            self.advance()  # optional instance name
+        self.expect(";")
+        if len(terms) < 2:
+            self.diag.error(f"gate primitive {kind!r} needs at least two terminals", start.loc)
+            return []
+        if kind in ("not", "buf"):
+            output = terms[0]
+            sources = terms[1:]
+        else:
+            output = terms[0]
+            sources = terms[1:]
+        op = {"and": "&", "nand": "&", "or": "|", "nor": "|", "xor": "^", "xnor": "^"}.get(kind)
+        if op:
+            value = sources[0]
+            for source in sources[1:]:
+                value = A.Binary(op=op, left=value, right=source, loc=start.loc)
+            if kind in ("nand", "nor", "xnor"):
+                value = A.Unary(op="~", operand=value, loc=start.loc)
+        else:
+            value = sources[0]
+            if kind == "not":
+                value = A.Unary(op="~", operand=value, loc=start.loc)
+        return [A.ContinuousAssign(target=output, value=value, loc=start.loc)]
 
     def parse_parameter_declaration(self) -> list[A.ModuleItem]:
         start = self.advance()
@@ -562,6 +609,17 @@ class Parser:
         if token.text in ASSERTION_WORDS:
             assertion = self.parse_assertion()
             return assertion
+        if token.text in ("force", "release"):
+            self.advance()
+            target = self.parse_expression(stop_assignment=True)
+            value = None
+            if token.text == "force":
+                self.expect("=")
+                value = self.parse_expression()
+            self.expect(";")
+            if token.text == "force":
+                return A.ForceStmt(target=target, value=value, loc=token.loc)
+            return A.ReleaseStmt(target=target, loc=token.loc)
         if token.text == "return":
             self.advance()
             value = self.parse_expression() if not self.at(";") else None

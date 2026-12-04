@@ -156,7 +156,7 @@ def main() -> int:
                     text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
                     result["artifact_text"] = text
                     if case.get("artifact_absent"):
-                        matched = matched and not target.exists()
+                        matched = matched and not path.exists()
                     if "artifact_contains" in case:
                         matched = matched and case["artifact_contains"] in text
                     if "artifact_not_starts" in case:

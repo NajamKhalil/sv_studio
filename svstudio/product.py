@@ -2,8 +2,24 @@
 
 from __future__ import annotations
 
+import sys
 from importlib.resources import files
 from pathlib import Path
+
+
+def resource_path(relative: str) -> str:
+    """Locate a shipped resource in source, wheel and frozen installs."""
+    candidate = Path(relative)
+    roots = [Path(__file__).resolve().parent.parent]  # source checkout
+    if getattr(sys, "frozen", False):
+        roots.insert(0, Path(sys.executable).resolve().parent)  # installed app
+        if getattr(sys, "_MEIPASS", None):
+            roots.insert(0, Path(sys._MEIPASS))
+    for root in roots:
+        path = root / candidate
+        if path.exists():
+            return str(path)
+    return str(roots[0] / candidate)
 
 
 def example_files() -> list[str]:
