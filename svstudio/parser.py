@@ -305,18 +305,17 @@ class Parser:
     def parse_net_declaration(self) -> list[A.ModuleItem]:
         start = self.peek()
         kind, range_, signed = self.parse_type_qualifiers()
-        names: list[str] = []
-        init: A.Expr | None = None
-        array: A.Range | None = None
+        declarations = []
         while True:
-            names.append(self.expect_ident().text)
-            array = self.parse_range_opt() or array
-            if self.accept("="):
-                init = self.parse_expression()
+            name = self.expect_ident().text
+            array = self.parse_range_opt()
+            init = self.parse_expression() if self.accept("=") else None
+            declarations.append(A.Decl(kind=kind or "wire", names=[name], range=range_,
+                                       signed=signed, init=init, array=array, loc=start.loc))
             if not self.accept(","):
                 break
         self.expect(";")
-        return [A.Decl(kind=kind or "wire", names=names, range=range_, signed=signed, init=init, array=array, loc=start.loc)]
+        return declarations
 
     def parse_continuous_assign(self) -> A.ContinuousAssign:
         start = self.expect("assign")
@@ -562,7 +561,6 @@ class Parser:
             return A.WaitStmt(cond=cond, body=self.parse_statement(), loc=token.loc)
         if token.text in ASSERTION_WORDS:
             assertion = self.parse_assertion()
-            self.expect(";")
             return assertion
         if token.text == "return":
             self.advance()
@@ -705,12 +703,15 @@ class Parser:
                 self.expect(")")
         else:
             expr = self.parse_expression()
+        pass_action = None
+        if not self.at("else"):
+            pass_action = self.parse_statement()
         if self.at("else"):
             self.advance()
             action = self.parse_statement()
         else:
             action = None
-        return A.AssertionStmt(kind=kind, expr=expr, action=action, clock=clock, loc=start.loc,
+        return A.AssertionStmt(kind=kind, expr=expr, action=action, pass_action=pass_action, clock=clock, loc=start.loc,
                                is_property=is_property)
 
     def parse_event_control(self) -> A.EventControl:

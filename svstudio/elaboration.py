@@ -10,7 +10,7 @@ from .context import Scope
 from .diagnostics import DiagnosticBag
 from .expressions import Evaluator
 from .logic import Bits
-from .signals import REG_KINDS, Signal
+from .signals import Memory, REG_KINDS, Signal
 
 DEFAULT_TIMESCALE = (1, "ns", 1, "ps")
 
@@ -23,6 +23,7 @@ class Instance:
     design: "Design"
     path: str
     signals: dict[str, Signal] = field(default_factory=dict)
+    memories: dict[str, Memory] = field(default_factory=dict)
     params: dict[str, Bits] = field(default_factory=dict)
     children: dict[str, "Instance"] = field(default_factory=dict)
     functions: dict[str, A.FunctionDecl] = field(default_factory=dict)
@@ -47,6 +48,7 @@ class Design:
     all_signals: list[Signal]
     time_unit: str
     time_precision: str
+    time_unit_multiplier: int = 1
 
     def signal_by_path(self, path: str) -> Signal | None:
         parts = [part for part in path.replace("$root.", "").split(".") if part]
@@ -155,6 +157,7 @@ class Elaborator:
         self.requested_top = top
         self.param_overrides = dict(param_overrides or {})
         self.timescale = timescale
+        self.design_timescale: tuple[int, str, int, str] | None = None
         self.diag = diag if diag is not None else DiagnosticBag()
         self.modules: dict[str, A.ModuleDef] = {}
         self.instances: list[Instance] = []
@@ -176,6 +179,7 @@ class Elaborator:
             self.diag.error(f"top module {top_name!r} was not found")
             raise ValueError(f"top module {top_name!r} was not found")
         timescale = self.timescale or next((s.timescale for s in self.sources if s.timescale), DEFAULT_TIMESCALE)
+        self.design_timescale = timescale
         design = Design(
             modules=self.modules,
             top=None,  # type: ignore[arg-type]
@@ -183,6 +187,7 @@ class Elaborator:
             all_signals=self.signals,
             time_unit=timescale[1],
             time_precision=timescale[3],
+            time_unit_multiplier=timescale[0],
         )
         top = self.create_instance(self.modules[top_name], top_name, None, "", design,
                                    self.param_overrides, [])
@@ -272,9 +277,9 @@ class Elaborator:
             kind = port.kind or (decl.kind if decl else "wire")
             range_ = port.range or (decl.range if decl else None)
             signed = port.signed or (bool(decl and decl.signed))
-            width = Evaluator(scope).eval_range(range_)
-            if kind == "integer":
-                width, signed = 32, True
+            from .expressions import declared_width, declared_signed
+            width = declared_width(kind, range_, Evaluator(scope))
+            signed = declared_signed(kind, signed)
             initial = decl.init if decl else port.default
             self.add_signal(instance, port.name, width, signed, kind, initial, scope)
 
@@ -282,18 +287,20 @@ class Elaborator:
             if not isinstance(item, A.Decl):
                 continue
             for name in item.names:
-                if name in instance.signals:
+                if name in instance.signals or name in instance.memories:
                     continue
                 if item.kind == "genvar":
                     continue
-                width = Evaluator(scope).eval_range(item.range)
-                signed = item.signed
-                if item.kind == "integer":
-                    width, signed = 32, True
-                elif item.kind in ("time", "realtime"):
-                    width, signed = 64, False
-                elif item.kind == "real":
-                    width, signed = 64, False
+                from .expressions import declared_width, declared_signed
+                width = declared_width(item.kind, item.range, Evaluator(scope))
+                signed = declared_signed(item.kind, item.signed)
+                if item.array is not None:
+                    left = Evaluator(scope).eval(item.array.left).to_uint()
+                    right = Evaluator(scope).eval(item.array.right).to_uint()
+                    if left is None or right is None:
+                        left, right = 0, 0
+                    self.add_memory(instance, name, width, left, right)
+                    continue
                 self.add_signal(instance, name, width, signed, item.kind, item.init, scope)
 
     def add_signal(
@@ -311,6 +318,10 @@ class Elaborator:
                         initial=value, path=f"{instance.path}.{name}")
         instance.signals[name] = signal
         self.signals.append(signal)
+
+    def add_memory(self, instance: Instance, name: str, width: int, left: int, right: int) -> None:
+        mem = Memory(name=name, width=width, left=left, right=right, path=f"{instance.path}.{name}")
+        instance.memories[name] = mem
 
     def collect_items(self, instance: Instance, items: list[A.ModuleItem]) -> None:
         for item in items:

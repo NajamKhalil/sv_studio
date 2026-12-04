@@ -283,18 +283,18 @@ endmodule
             os.chdir(root)
             try:
                 output = io.StringIO()
-                with mock.patch.object(cli, "open_html", return_value=True) as opener:
+                with mock.patch("svstudio.desktop.launch", return_value=0) as opener:
                     with contextlib.redirect_stdout(output):
                         code = cli.simv_main(
                             str(simulator) + cli.SNAPSHOT_SUFFIX, ["-gui=dve"]
                         )
                 html = root / "waves.html"
                 self.assertEqual(code, 0)
-                self.assertIn("gui-flow=5", output.getvalue())
-                self.assertIn("GUI generated", output.getvalue())
-                self.assertTrue(html.is_file())
-                self.assertIn("Simulation waveform", html.read_text(encoding="utf-8"))
+                self.assertFalse(html.exists())
                 opener.assert_called_once()
+                compilation, options = opener.call_args.args
+                self.assertEqual(compilation.design.top.name, "tb")
+                self.assertEqual(str(compilation.design.signal_by_path("tb.a").value), "xxxx")
             finally:
                 os.chdir(previous)
 
@@ -311,7 +311,7 @@ module tb;
 endmodule
 """
         script = """\
-dumpfile -format vpd+ wavedump.vpd
+dumpfile wavedump.vcd
 dumpvars
 """
         with source_files({"tb.sv": source, "dump.tcl": script}) as root:
@@ -335,14 +335,13 @@ dumpvars
                 self.assertTrue(vcd.is_file())
 
                 output = io.StringIO()
-                with mock.patch.object(cli, "open_html", return_value=True) as opener:
+                with mock.patch("svstudio.desktop.launch_waveform") as opener:
                     with contextlib.redirect_stdout(output):
-                        code = cli.dve_main(["-vpd", "wavedump.vpd"])
+                        code = cli.dve_main(["-vcd", str(vcd)])
                 html = root / "wavedump.html"
                 self.assertEqual(code, 0)
-                self.assertTrue(html.is_file())
-                self.assertIn("wavedump.vcd", html.read_text(encoding="utf-8"))
-                opener.assert_called_once()
+                self.assertFalse(html.exists())
+                opener.assert_called_once_with(vcd)
             finally:
                 os.chdir(previous)
 

@@ -1,0 +1,268 @@
+# VCS / DVE compatibility audit
+
+Date: 2026-12-04. Audited version: SV Studio 0.1.0, current source checkout
+and installed Windows application.
+
+## Verdict
+
+**FAIL — all VCS/DVE features are not supported.**
+
+SV Studio is an installable, native-desktop early prototype. It is not yet a
+VCS-compatible replacement or a DVE replica. There are substantial language,
+runtime, debugging and CLI gaps, including incorrect results for accepted
+SystemVerilog programs.
+
+The existing tests pass (54 total after adding audit regressions). They cover a
+limited subset and do **not** establish compatibility. Initial targeted probes
+found the same incorrect outcomes in source and installed builds (1 match, 22
+mismatches, 16 rejected, 1 timeout, 1 unverified acceptance). After the
+source-side fixes in this session, the same probe suite now reports:
+
+| Targeted probes (source, post-fix) | Count |
+| --- | ---: |
+| Matched the specific expectation | 26 |
+| Rejected required syntax/commands or unsupported format | 14 |
+| Accepted without implementing the requested tool option | 1 |
+| Mismatch / timeout | 0 |
+| Total | 41 |
+
+The installed Windows binaries were **not rebuilt** during this session; they
+still correspond to the earlier audit behavior until rebuilt/reinstalled.
+
+These probes deliberately target weak/missing areas; this is **not a percentage
+of product completeness**. No licensed reference VCS execution was available:
+expected behavior comes from language semantics, public product documentation
+and explicit debugger/error-reporting requirements. In particular, the
+non-yielding-loop timeout tests debugger robustness, not a claim that every
+VCS zero-time loop automatically terminates.
+
+### Reproducible evidence
+
+- [`audit/probe_results.json`](audit/probe_results.json): sources, arguments,
+  expectations, exit codes, stdout/stderr and relevant file contents.
+- [`audit/installed_probe_results.json`](audit/installed_probe_results.json):
+  the same probes against the installed standalone executable.
+- [`audit/command_catalog.csv`](audit/command_catalog.csv): 278 documented
+  option headings, classified against the current parser.
+- `scripts/audit_compatibility.py`: bounded subprocesses and temporary inputs.
+- `scripts/audit_command_catalog.py`: regenerates the option inventory from
+  the plain-text public help transcript.
+
+Initial audit captured failing behavior only. This follow-up session fixed the
+reproducible source-side correctness defects listed above and added regressions;
+the probe JSON files were regenerated. The installed Windows binaries have not
+been rebuilt/reinstalled, so installed behavior may lag source until rebuilt.
+
+## Reference basis and limits
+
+| ID | Reference | Used for |
+| --- | --- | --- |
+| R1 | [VCS-MX O-2018.09-SP2 help transcript](https://sopho-help-info.readthedocs.io/en/latest/vcs-help/index.html), build date 2019-02-28 | Full accessible compile/runtime option list, VPD utilities and environment variables. Third-party transcript; not a current-release completeness claim. |
+| R2 | [VCS/VCSi User Guide, Y-2006.06-SP2, March 2008](https://users.ece.utexas.edu/~patt/10s.382N/handouts/vcs.pdf) | Search-indexed excerpts: compilation/native executables, basic options pp. 1-14 onward, UCLI chapter 8, legacy CLI chapter 9. Not a complete manual review. |
+| R3 | [Discovery Visual Environment User Guide, 2005.06, August 2005](https://manuals.plus/m/50e9e3b01cf4fd7979dddbc4cf03612c4478944887755a4620eb7b81c24efc03.pdf), [indexed text mirror](https://studylib.net/doc/8252633/dve-user-guide) | Indexed excerpts: sessions pp. 2-26–27; breakpoints pp. 3-56–61; drivers/loads and memory pp. 3-62–65; waveform/list comparison chapter 6; schematics/X tracing chapter 7. Direct HTML access failed; full manual not reviewed. |
+| R4 | [Synopsys VCS product page](https://www.synopsys.com/verification/simulation/vcs.html) and [datasheet](https://www.synopsys.com/content/dam/synopsys/verification/datasheets/vcs-datasheet.pdf) | Current feature families: constraint solver, coverage, native low power, Xprop, parallelism, save/restore, DTL, DPO, ICO and integrations. Product page/search-indexed datasheet evidence, not detailed command semantics. |
+| R5 | [IEEE 1800-2023](https://standards.ieee.org/ieee/1800/7743), [Accellera standards access](https://www.accellera.org/downloads/ieee) | SystemVerilog conformance reference. Full clause-by-clause conformance remains unaudited. |
+
+A target VCS/DVE release is still unspecified. Historical DVE and VCS manuals
+must not be conflated with current Verdi capabilities. This audit covers major
+documented feature families and every option heading in R1, not every feature
+of every VCS edition/release. Vendor integrations and optional products need
+separate, versioned acceptance criteria.
+
+## Critical correctness findings
+
+All rows marked **probe** are reproduced in both runtimes. Static findings are
+identified separately.
+
+| ID / priority | Finding | Evidence and observed behavior |
+| --- | --- | --- |
+| A01 / P0 | Read-only file open destroys input | **Probe** `fopen_read_preserves_input`: `$fopen("input.txt","r")` truncates `KEEP_INPUT_CONTENT` to empty. `system_tasks.py:203–211` chooses only append or write mode. Probe input was a disposable temporary file. |
+| A02 / P0 | Silent unsupported system tasks | **Probes** `unsupported_system_task_diagnostic`, `missing_memory_file_diagnostic`: no diagnostic, exit 0. `system_tasks.py:317` defaults every unknown task to zero; this also masks unimplemented dump/SDF/memory tasks. |
+| A03 / P0 | Incorrect type initialization and widths | **Probes** `uninitialized_logic` produces `0`, not `x`; module-level byte/shortint/int/longint all report width 1; `bit` retains X. `signals.py:35`, `elaboration.py:create_signals`. |
+| A04 / P0 | Accepted memory/initializer declarations lose meaning | **Probes** 4×8-bit memory reports 8 bits, not 32; `a=1,b=2` initializes both to 2. `parser.py:305–319` stores one initializer/array range; elaboration does not allocate unpacked memory. |
+| A05 / P0 | Scheduling and lifecycle are incorrect | **Probes** `final` executes before timed initial output; code after `$finish` still executes; `$strobe` observes pre-NBA value; `#0` runs after NBA. See `statements.py:252–276`, `kernel.py:235–276`, `system_tasks.py:223–277`. |
+| A06 / P0 | Timing is discarded | **Probes** task `#5` prints time 0; `` `timescale 10ns/1ps `` produces a transition at VCD tick 1000 instead of 10000. `expressions.py:237` consumes task suspension objects without scheduling them; elaboration drops scale multipliers. |
+| A07 / P0 | Pause/budget cannot bound a non-yielding process | **Probe** `initial forever begin end` exceeds the five-second process timeout. `execute_stmt` does not yield within such loops; `advance` budgets callbacks rather than statements. The GUI shares this execution thread, so responsiveness is not assured. |
+| A08 / P1 | Four-state/value semantics are incomplete | **Probes** `'1` becomes `00000001`, not all ones; unknown-condition ternary fails bitwise merge; arithmetic right shift zero-fills; X→1 does not trigger posedge. `logic.py:66–68`, `expressions.py:135–141,169`, `kernel.py:EventWait`. |
+| A09 / P1 | UCLI accepts scripts but does not execute them | **Probes** `run 1; quit` still prints time-11 output; invalid Tcl command succeeds without error. `-ucli` is ignored; `apply_ucli_script` only extracts dumpfile via regex. |
+| A10 / P1 | Waveform format substitution | **Probe** `-vpd trace.vpd` writes textual VCD, not a native VPD database. `apply_ucli_script` also changes VPD/FST/FSDB suffixes to `.vcd`. DVE rejects native binary formats. |
+| A11 / P1 | Assertion coverage/support overstatement | **Probes** valid immediate pass/else action forms are rejected; `disable iff` rejected. **Static:** `assertions.py` maintains only one pending consequent, lacks IEEE sampling regions; cannot represent overlapping property attempts. |
+| A12 / P1 | Tool options silently become application plusargs | **Probe** `+notimingcheck` is accepted but no timing-check control exists. **Static:** unrecognized `+...` switches enter `CliConfig.plusargs`, including `+ntb_random_seed=...` and many dump controls. |
+| A13 / P1 | CLI option meaning conflicts | **Static:** VCS `-P` means PLI table, but here means parameter assignment; `-f` and `-F` are identical; legacy runtime `-s` is parsed as a top-module option needing an argument. R1/R2 versus `cli.py:parse_options`. |
+| A14 / P1 | Post-processing does not preserve writer hierarchy/precision | **Static:** `vcd.py:24–29` emits a synthetic `top` and flattens names; time is truncated to 1 ps at line 49. The newer VCD reader cannot recover information the writer discarded. |
+| A15 / P1 | Runtime failure exit status is unreliable | **Static:** `Process.step` catches failures and `Kernel.report_error` records them without setting a nonzero exit status; batch `--assert-exit` only addresses assertion failures. |
+| A16 / P2 | Native desktop is not a DVE UI replica | **Static:** no DVE menu system, source breakpoints, schematics, driver tracing, memory window, session save/load, preferences, or DVE Tcl command implementation. See `desktop.py`. |
+
+P0 = fix before relying on simulation results or debugger responsiveness.
+P1 = fundamental compatibility blocker. P2 = missing workflow/UI capabilities.
+
+## Feature matrix
+
+Status meanings:
+
+- **Partial**: some functionality exists, but not complete compatible behavior.
+- **Broken**: accepted behavior demonstrably violates the required semantics.
+- **Missing**: no implementation found or required syntax rejected.
+- **No-op/conflict**: accepted option is ignored or means something different.
+- **Unverified**: requires specifications/reference execution not obtained.
+
+### Compiler, HDL and runtime — R1, R2, R5
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Lexing, source locations and syntax diagnostics | Partial | `lexer.py`, `diagnostics.py`; fork/join probe yields recursion error rather than a useful unsupported-syntax diagnostic |
+| Macros, includes and conditional compilation | Partial | `preprocessor.py`; resets per source; directives such as default_nettype/resetall/line are not fully applied |
+| Filelists and nested lists | Partial | `cli.py:_read_filelist`; whole-line tokenization and merged `-f`/`-F` semantics |
+| Modules, ports, parameters and hierarchy | Partial | `elaboration.py`; existing counter regression |
+| Multiple root modules and config/library binding | Missing/partial | `select_top` picks one candidate; no config/library resolver |
+| Library directories/files (`-y`, `-v`, `+libext`) | Missing | `library_cli`; compiler's library-related fields are not implemented as resolution |
+| Native C/object/executable generation | Missing | JSON source/options snapshots and Python/frozen-runtime launchers |
+| Incremental/partition/distributed compilation | Missing | `-Mupdate` ignored; no native compilation cache or worker pipeline |
+| Four-state defaults and two-state coercion | Broken | A03 |
+| Integer types, real/shortreal/realtime | Broken/partial | A03; reals stored as vectors; `$realtime` returns integer time |
+| Signedness, expression sizing and arithmetic | Broken/partial | A08; evaluator does not preserve all context/signed semantics |
+| Packed vectors and selects | Partial | `logic.py`, `expressions.py`; declaration bounds/sizing not established as LRM-compliant |
+| Static unpacked/multidimensional arrays | Broken/missing | A04; parsed dimension does not become storage |
+| Dynamic/associative arrays and queues | Missing | `dynamic_array` probe; no container runtime |
+| Structs, unions, enums and typedefs | Missing | `struct_enum` probe |
+| Strings and string methods | Missing/partial | Literal byte vectors; no full SV string datatype/method system |
+| Packages, imports and compilation-unit semantics | Missing | `package_import`; package declarations skipped by parser |
+| Interfaces, modports, virtual interfaces | Missing | `interface`; no AST/runtime support |
+| Classes/inheritance/polymorphism | Missing | `class_randomization`; no object model |
+| Constraints/rand/randc/randomize | Missing | No solver; random system functions are not constrained randomization |
+| UVM libraries and methodology support | Missing | Class/interface/package prerequisites missing; no UVM acceptance suite |
+| Tasks/functions, lifetime and argument directions | Partial/broken | Basic routines exist; task delays lost; no complete automatic/static/ref semantics |
+| Sequential blocks/if/case/loops | Partial | Existing tests; A07; no full unique/priority semantics |
+| Fork/join/join_any/join_none and process control | Missing | `fork_join`; no process-group runtime |
+| Named events/mailboxes/semaphores | Missing | No runtime models |
+| Initial/always/always_comb/always_ff/always_latch/final | Partial/broken | A05; process keywords do not establish all scheduling/driver rules |
+| Blocking/NBA scheduling | Partial/broken | Basic NBA probe passes; zero-delay regions fail |
+| Full IEEE scheduling regions and clocking blocks/programs | Missing | Active/NBA/timed queues only |
+| Edge events and event expressions | Partial/broken | A08; `build_triggers` reduces expressions to signal listeners |
+| Timeunit/timeprecision/mixed timescales/fractional delay | Missing/broken | A06; global string units, multiplier loss, no per-instance precision |
+| Gate/switch primitives and UDPs | Missing | `gate_primitive`; no primitive/UDP elaboration |
+| Net strengths, charge storage and resolution varieties | Partial/missing | Basic four-state resolve only; no full strength/trireg model |
+| Specify/timing checks/SDF/pulse/inertial/transport controls | Missing | No implementation; corresponding options absent or treated as plusargs |
+| Force/release/deassign | Missing | `force_release`; `Signal.force` is an initialization setter, not persistent force semantics |
+| Finish/stop/final lifecycle | Broken | A05; `$stop` is also treated as termination |
+| System tasks/functions and file I/O | Partial/broken | A01/A02; `$typename` grouped with width-returning functions; incomplete read/format support |
+| Memory read/write tasks | Missing | `$readmemh` silently ignored; memory storage absent |
+| Plusarg querying/seeding | Partial/broken | Prefix matching probe fails; VCS random-seed switch treated as plusarg |
+| Save/restore/checkpoint/reseed | Missing | Restart re-elaborates; no serialized simulation state |
+| PLI/ACC/VPI/DPI/DirectC | Missing | No native ABI/callback/linker layer; `-P` conflict |
+| VHDL/mixed HDL/SystemC/AMS | Missing | File suffix acceptance is not language support |
+| Encrypted/protected IP | Missing | No protection/encryption implementation |
+| Race detection/lint controls/profiling | Missing | No dedicated analysis engines/reports |
+
+### Verification and advanced simulation — R1, R4, R5
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Immediate assertions | Partial/broken | Simple expressions exist; action-block syntax probes rejected |
+| Concurrent SVA/sequences/properties | Partial/broken | Minimal operators only; A11 |
+| Sampled value functions, assertion attempts, vacuity controls | Missing/partial | No proper sampling history/attempt model; `-assert` ignored |
+| Code coverage: line/branch/condition/toggle/FSM | Missing | `coverage_cli`; no instrumentation/database |
+| Functional coverage: covergroups/bins/crosses | Missing | `covergroup` |
+| Coverage merge/exclusions/URG/planning/closure | Missing | No coverage database, URG command or reports |
+| PSL/OVL/OpenVera compatibility | Missing/unverified | No dedicated engines; `-ntb` ignored |
+| Xprop and race-elimination modes | Missing | `xprop_cli`; ordinary four-state storage is not Xprop |
+| UPF/native low-power simulation | Missing | No power-intent parser or power-state runtime |
+| Multicore/FGP/HyperSim-equivalent execution | Missing | Single Python event loop |
+| Dynamic test loading/reconfiguration/precompiled IP | Missing | No loadable compiled design/test infrastructure |
+| DPO/ICO-equivalent optimization | Missing | No performance/coverage optimization subsystem |
+| SDC-aware simulation | Missing | No SDC model/path verification |
+| Verdi/VIP/VC Formal/ZeBu integrations | Missing | No integration APIs or interoperability tests |
+| Commercial-scale performance/capacity parity | Unverified | No comparable design corpus, reference runs or benchmarks |
+
+### DVE GUI and debug — R2, R3
+
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Native application launch | Partial | Real Tk windows, packaged runtime; not DVE interface parity |
+| DVE menu/toolbar/keybinding/layout parity | Missing | Small custom toolbar and split panes |
+| Docking, multiple linked views and persistent preferences | Missing | Fixed pane layout; no state persistence |
+| Interactive simulation control | Partial | Run/pause/time-step/restart; A07 robustness issue |
+| Absolute/relative time controls with units | Partial | Integer design-unit stepping only |
+| Source-level step/next/finish/call-stack navigation | Missing | No execution source-location tracker or stack UI |
+| Line/signal/time/task/assertion/conditional breakpoints | Missing | No breakpoint model |
+| Hierarchy browser and signal/object list | Partial | Basic instance tree and binary values; no full object model |
+| Source view with active line, search and annotations | Partial | Lists all loaded files; no execution highlighting/cross-navigation |
+| Interactive expression evaluation/watch lists | Missing/partial | `get` resolves a signal path only |
+| Deposit/force/release controls | Missing | Console does not implement them |
+| Native DVE Tcl command language/session scripts | Missing | `str.split()` command dispatch; `dve -session` rejected |
+| Save/load session/layout/signal groups | Missing | No persistence |
+| Basic live waveform drawing | Partial | Canvas segments from signal history; redraws every selected transition |
+| Post-process waveform zoom/scroll/cursor | Partial | VCD viewer implements these; not equivalent to full live-view tooling |
+| Multiple markers/deltas/edge search/value search | Missing | Single offline cursor, no search/measurement system |
+| Radix, signed/enum/ASCII/analog display controls | Missing | Binary-oriented drawing only |
+| X/Z rendering fidelity and delta/glitch views | Broken/partial | Scalar Z drawn as low; same-timestamp history collapsed; no glitch view |
+| Bus expansion/virtual signals/expressions | Missing | No waveform expression or bus management model |
+| Waveform grouping/reordering/save lists | Missing | Selection/add-only behavior |
+| Waveform comparisons and difference reports | Missing | No compare engine/UI |
+| VPD native read/write/live database tracking | Missing | A10 |
+| FSDB/FST database interoperability | Missing | Explicitly rejected; no readers/writers |
+| Full VCD read/write and hierarchy round trip | Partial/broken | Reader has scope/alias basics; A14; tokenized full-file load |
+| Scalable trace loading/indexing/streaming | Missing/unverified | Loads complete file and draws all selected segments |
+| List/value history window | Missing | No equivalent list view |
+| Memory/MDA window/editor | Missing | No memory storage/view model |
+| Design/path schematics and fanin/fanout | Missing | No connectivity renderer |
+| Drivers/loads tracing and X-cause tracing | Missing | No tracing engine/UI |
+| Assertion browser/attempt trace/coverage views | Missing | Only text messages and counters |
+| Testbench object/process/thread debugging | Missing | No class model or process inspector |
+| Multiple design/database comparisons | Missing | One design/database per window flow |
+| Source edit/recompile/project management workflow | Partial | Welcome dialog opens files; no integrated edit/build project workflow |
+| Help/documentation/preferences integration | Missing/partial | CLI help and external Markdown only |
+
+## CLI inventory result
+
+R1 contains **278 option headings** across compile-time, runtime, VPD and
+conversion sections; repeated options in different sections count separately.
+Subargument combinations and aliases inside a heading are not separate rows.
+
+| Current handling | Headings |
+| --- | ---: |
+| No option handler | 130 |
+| Stored as ordinary user plusargs, not implemented tool controls | 121 |
+| Ignored bare flag | 13 |
+| Partial implementation | 13 |
+| Conflicting meaning (`-P`) | 1 |
+
+This is a static parser inventory, **not** 278 executed compatibility tests.
+No row is certified fully VCS-compatible. A partially supported heading may
+include unsupported aliases/suboptions. See the CSV for each signature.
+
+Additional findings outside those headings:
+
+- Missing utility/workflow entry points: `vlogan`, `vhdlan`, `urg`, `vcd2vpd`,
+  `vpd2vcd`, and release-specific supporting tools.
+- `SNPS_SIM_DEFAULT_GUI`, `VC_HOME`, `VCS_HOME`, `VCS_LOG`, `VCS_CC`, and similar
+  product environment variables have no compatible handling. OS `PATH`
+  installation is implemented, but is not equivalent to these tool variables.
+- Help text still suggests `dve -vpd` although native VPD loading is unavailable.
+- The `-assert`/`-diag` ignored-token approach does not consume their real
+  argument grammar; following arguments can become source-file names.
+- GUI logs go to an internal StringIO console rather than the CLI log stream.
+- No-op license flags do not constitute licensing-behavior compatibility.
+
+## Recommended implementation order / acceptance gates
+
+1. **P0 data integrity and truthful failures:** fix read-mode file handling;
+   diagnose unsupported tasks and constructs; propagate runtime failures.
+   Convert each audit reproducer into a regression with the correct expectation.
+2. **P0 core semantics:** type widths/defaults, independent declarators,
+   memory storage, sizing/signedness, scheduler regions, task suspension,
+   final/finish/stop lifecycle, timing scale/precision and bounded execution.
+3. **Debug/control foundation:** shared command API, real UCLI/Tcl, source
+   mapping, breakpoints and persistent force/release; prove GUI and CLI drive
+   identical simulator behavior.
+4. **Language/verification expansion:** packages/types/interfaces/classes,
+   process synchronization, constraints/UVM, full SVA and coverage.
+5. **DVE workflows:** reference-layout work, source navigation, linked views,
+   sessions, schematics, drivers, memory, waveform fidelity and database support.
+6. **Native compiler/performance/integrations:** compiled executable pipeline,
+   incremental build, benchmarks and versioned interoperability.
+
+Full support may only be claimed after a named release/edition has a complete
+requirements inventory, semantic tests/differential evidence and GUI/workflow
+acceptance evidence. Passing a reduced test suite or accepting a switch is
+insufficient.

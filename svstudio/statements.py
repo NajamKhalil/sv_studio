@@ -25,6 +25,12 @@ def execute_stmt(
     """Execute a statement, yielding wait conditions when time must pass."""
     if stmt is None:
         return
+    if kernel is not None:
+        if kernel.finish_requested and not kernel.finalizing:
+            return
+        kernel.statement_steps += 1
+        if kernel.statement_steps > kernel.max_statement_steps:
+            raise RuntimeError("statement limit exceeded; possible non-yielding process")
     diag = diag if diag is not None else DiagnosticBag()
     ev = Evaluator(scope, kernel, diag)
 
@@ -104,7 +110,7 @@ def execute_stmt(
         return
 
     if isinstance(stmt, A.ForeverStmt):
-        while True:
+        while kernel is None or not kernel.finish_requested:
             try:
                 yield from execute_stmt(stmt.body, scope, kernel, diag)
             except ContinueSignal:
@@ -142,15 +148,42 @@ def execute_stmt(
         return
 
     if isinstance(stmt, A.ExprStmt):
+        if isinstance(stmt.expr, A.Call) and scope.instance is not None:
+            task = scope.instance.tasks.get(stmt.expr.name)
+            if task is not None:
+                from .expressions import declared_width, declared_signed
+                locals_ = {}
+                outputs = []
+                for decl, arg in zip(task.args, stmt.expr.args):
+                    width = declared_width(decl.kind, decl.range, ev)
+                    value = ev.eval(arg) if decl.direction in ("input", "inout") else Bits("x" * width)
+                    for name in decl.names:
+                        locals_[name] = value.resize(width, declared_signed(decl.kind, decl.signed))
+                        if decl.direction in ("output", "inout"):
+                            outputs.append((arg, name))
+                child = scope.child(locals_)
+                try:
+                    yield from execute_stmt(task.body, child, kernel, diag)
+                except ReturnSignal:
+                    pass
+                for arg, name in outputs:
+                    write_lvalue(arg, child.locals[name], scope, kernel, driver=stmt, blocking=True)
+                return
+            if stmt.expr.name == "$strobe" and kernel is not None:
+                def strobe():
+                    from .system_tasks import format_message
+                    values = [ev.eval(arg) for arg in stmt.expr.args]
+                    kernel.stdout.write(format_message(values[0], values[1:], scope) + "\n")
+                kernel.postponed.append(strobe)
+                return
         ev.eval(stmt.expr)
         return
 
     if isinstance(stmt, A.AssertionStmt):
         from .assertions import check_assertion
 
-        check_assertion(stmt, scope, kernel, diag)
-        if stmt.action is not None:
-            yield from execute_stmt(stmt.action, scope, kernel, diag)
+        passed = check_assertion(stmt, scope, kernel, diag)
+        yield from execute_stmt(stmt.pass_action if passed else stmt.action, scope, kernel, diag)
         return
 
     if isinstance(stmt, A.ReturnStmt):
@@ -221,6 +254,10 @@ def build_processes(kernel: "Kernel") -> None:
         for item in instance.continuous_assigns:
             kernel.add_process(f"{instance.path}.assign", make_continuous_generator(item, scope, kernel))
         for item in instance.procedural_blocks:
+            if item.kind == "final":
+                kernel.finalizers.append(Process(kernel, f"{instance.path}.final",
+                                                 make_block_generator(item, scope, kernel)))
+                continue
             kernel.add_process(f"{instance.path}.{item.kind}", make_block_generator(item, scope, kernel))
         for item in instance.assertions:
             kernel.add_process(f"{instance.path}.{item.kind}", make_assertion_generator(item, scope, kernel))

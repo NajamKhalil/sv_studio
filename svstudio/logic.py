@@ -65,7 +65,7 @@ class Bits:
                     raise ValueError(f"malformed number literal: {text}")
             if quote == 0 and rest[0].lower() in "01xz?":
                 digit = "x" if rest[0].lower() == "?" else rest[0].lower()
-                return Bits(digit * width if width else digit)
+                return FillBits(digit)
             base = rest[0].lower()
             digits = rest[1:]
             if base not in "bodh":
@@ -167,6 +167,15 @@ class Bits:
     def __bool__(self) -> bool:
         value = self.to_uint()
         return False if value is None else value != 0
+
+
+class FillBits(Bits):
+    """Unbased unsized literal extended to its assignment context."""
+
+    __slots__ = ()
+
+    def resize(self, width: int, signed: bool = False) -> Bits:
+        return Bits(self.text * width)
 
 
 class SignedBits(Bits):

@@ -1,0 +1,51 @@
+name: Build distributions
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Build wheel and standalone Windows application
+        shell: powershell
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup compiler missing from runner image" }
+          ./scripts/build_windows.ps1 -InnoCompiler $iscc
+      - name: Verify standalone release without Python on PATH
+        shell: powershell
+        run: |
+          $release = Get-ChildItem dist -Directory -Filter "SVStudio-*-windows-x64" | Select-Object -First 1
+          python scripts/verify_distribution.py "$($release.FullName)/SVStudio"
+      - name: Verify Windows installer lifecycle
+        shell: powershell
+        run: |
+          $installer = Get-ChildItem dist/*-setup.exe | Select-Object -First 1
+          ./scripts/verify_installer.ps1 -Installer $installer.FullName
+      - name: Verify wheel away from checkout
+        shell: powershell
+        run: |
+          python -m venv "${{ runner.temp }}/svstudio-wheel-test"
+          $python = "${{ runner.temp }}/svstudio-wheel-test/Scripts/python.exe"
+          $wheel = Get-ChildItem dist/*.whl | Select-Object -First 1
+          & $python -m pip install $wheel.FullName
+          Push-Location "${{ runner.temp }}"
+          & $python -m svstudio demo
+          if ($LASTEXITCODE) { throw "Installed wheel failed" }
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        with:
+          name: svstudio-windows
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+            dist/*.whl
+            dist/*.tar.gz

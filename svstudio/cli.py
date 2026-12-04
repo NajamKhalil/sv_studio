@@ -19,7 +19,6 @@ from typing import Iterable, TextIO
 from . import __version__
 from .compiler import CompilationOptions, compile_sources
 from .diagnostics import DiagnosticBag
-from .gui import generate_html, open_html
 from .kernel import Kernel
 
 SNAPSHOT_SUFFIX = ".svstudio.json"
@@ -35,6 +34,10 @@ IGNORED_FLAGS = frozenset((
 HELP = """sv_studio {version} - open-source SystemVerilog simulator
 
 Usage:
+  svstudio desktop                     Open the native desktop application
+  svstudio demo [-gui=dve]              Run the installed counter example
+  svstudio examples <directory>         Copy examples into a new project
+  svstudio doctor [--desktop]           Check the installed runtime and resources
   vcs [VCS-style options] <file>...      Compile to a VCS-style simv executable
   ./simv [runtime options]               Run a previously compiled snapshot
   dve -vpd <waveform>                    Open a waveform GUI
@@ -55,7 +58,7 @@ Compile options:
 
 Runtime options:
   -vcd, --vcd <file>       Write a VCD waveform (alias: -vpd)
-  -gui[=dve|verdi]         Generate and open an HTML waveform GUI
+  -gui[=dve]               Open the native interactive simulation debugger
   -ucli -i <script.tcl>    Apply a minimal UCLI dump script
   -max_time, --max-time <n> Stop after n time units
   -seed <n>                Random seed for $random/$urandom
@@ -218,6 +221,8 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
         elif token.startswith(("-vpd=", "--vpd=")):
             cfg.vcd = token.split("=", 1)[1]
         elif token in ("-gui", "--gui") or token.startswith(("-gui=", "--gui=")):
+            if "=" in token and token.split("=", 1)[1] != "dve":
+                raise CliError("only the native DVE-style debugger is implemented; use -gui=dve")
             cfg.gui = True
         elif token in ("-i", "--ucli-script", "-ucli-script"):
             cfg.ucli_script = next_value(token)
@@ -315,6 +320,9 @@ def compile_design(cfg: CliConfig, stream: TextIO):
 
 
 def simulate(cfg: CliConfig, stream: TextIO) -> int:
+    if cfg.vcd and Path(cfg.vcd).suffix.lower() in (".vpd", ".fsdb", ".fst"):
+        stream.write("error: native VPD/FSDB/FST dump output is not implemented; use a .vcd path\n")
+        return 2
     compilation = compile_design(cfg, stream)
     if compilation is None:
         return 1
@@ -332,11 +340,10 @@ def simulate(cfg: CliConfig, stream: TextIO) -> int:
 
 
 def apply_ucli_script(cfg: CliConfig, script: str | Path) -> None:
-    """Apply the dump directives used by common VCS UCLI scripts.
+    """Apply a minimal subset of UCLI commands.
 
-    Only ``dumpfile``/``dumpvars`` are meaningful here: sv_studio already
-    records every signal in its VCD writer. A ``.vpd`` name is mapped to the
-    equivalent ``.vcd`` file so ``dve -vpd`` keeps working.
+    Supported: run [time], quit/exit/finish, dumpfile <path>, dumpvars.
+    Unsupported commands are diagnosed instead of silently ignored.
     """
     try:
         text = Path(script).read_text(encoding="utf-8", errors="replace")
@@ -344,33 +351,39 @@ def apply_ucli_script(cfg: CliConfig, script: str | Path) -> None:
         raise CliError(f"cannot read UCLI script {script!r}: {exc}") from exc
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        match = re.search(r"dumpfile\s+(?:-format\s+\S+\s+)?([^\s;]+)", line, re.I)
-        if match:
-            candidate = Path(match.group(1)).expanduser()
+        if not line or line.startswith("#") or line.startswith("//"):
+            continue
+        lowered = line.lower().rstrip(";")
+        if lowered in ("quit", "exit", "finish"):
+            cfg.max_time = cfg.max_time if cfg.max_time is not None else 0
+            continue
+        run_match = re.match(r"run(?:\s+(\d+))?$", lowered)
+        if run_match:
+            if run_match.group(1) is not None:
+                cfg.max_time = int(run_match.group(1))
+            continue
+        dump_match = re.search(r"dumpfile\s+(?:-format\s+\S+\s+)?([^\s;]+)", line, re.I)
+        if dump_match:
+            candidate = Path(dump_match.group(1)).expanduser()
             if candidate.suffix.lower() in (".vpd", ".fst", ".fsdb"):
-                candidate = candidate.with_suffix(".vcd")
+                raise CliError("native VPD/FSDB/FST dump output is not implemented; use a .vcd path")
             cfg.vcd = str(candidate)
+            continue
+        if lowered.startswith("dumpvars"):
+            continue
+        raise CliError(f"unsupported or invalid UCLI command: {line}")
 
 
 def run_with_gui(cfg: CliConfig, stream: TextIO) -> int:
-    """Simulate, then render/open an HTML waveform when GUI mode is requested."""
-    if cfg.gui and not cfg.vcd:
-        cfg.vcd = "waves.vcd"
-    code = simulate(cfg, stream)
+    """Launch the native debugger before simulation, or run in batch mode."""
     if cfg.gui:
-        vcd = Path(cfg.vcd) if cfg.vcd else None
-        if vcd is not None and vcd.is_file():
-            html = generate_html(
-                vcd,
-                title=f"sv_studio · {cfg.top or 'simv'} waveform",
-            )
-            stream.write(f"sv_studio: GUI generated at {html}\n")
-            stream.flush()
-            open_html(html)
-        else:
-            stream.write("sv_studio: GUI requested but no VCD waveform was produced\n")
-            stream.flush()
-    return code
+        compilation = compile_design(cfg, stream)
+        if compilation is None:
+            return 1
+        report_diagnostics(compilation.diag, stream)
+        from .desktop import launch
+        return launch(compilation, {**kernel_options(cfg), "assert_exit": cfg.assert_exit})
+    return simulate(cfg, stream)
 
 
 def snapshot_data(cfg: CliConfig) -> dict:
@@ -429,6 +442,13 @@ def write_simulator(cfg: CliConfig, snapshot_path: Path) -> Path:
     """Write a small Python launcher with a .cmd sibling on Windows."""
     output = Path(cfg.output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    if getattr(sys, "frozen", False):
+        # Use the installed runtime, not a Python interpreter or a checkout.
+        output.with_suffix(".cmd").write_text(
+            f'@echo off\n"{sys.executable}" simv --snapshot "{snapshot_path}" %*\n',
+            encoding="utf-8",
+        )
+        return output.with_suffix(".cmd")
     package_root = Path(__file__).resolve().parent.parent
     launcher = (
         f"#!{sys.executable}\n"
@@ -462,6 +482,7 @@ def vcs_main(argv: Iterable[str] | None = None) -> int:
         sys.stdout.write(HELP)
         return 0
     output = Path(cfg.output).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
     snapshot_path = output.parent / (output.name + SNAPSHOT_SUFFIX)
     with ExitStack() as stack:
         stream = make_output(cfg)
@@ -477,8 +498,8 @@ def vcs_main(argv: Iterable[str] | None = None) -> int:
             return 1
         report_diagnostics(diagnostics, stream)
         snapshot_path.write_text(json.dumps(snapshot_data(cfg), indent=2), encoding="utf-8")
-        write_simulator(cfg, snapshot_path)
-        stream.write(f"sv_studio: generated {output}\n")
+        launcher = write_simulator(cfg, snapshot_path)
+        stream.write(f"sv_studio: generated {launcher.resolve()}\n")
         stream.flush()
         if cfg.run_after_compile:
             return run_with_gui(cfg, stream)
@@ -489,6 +510,12 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
     argv = list(sys.argv[1:] if argv is None else argv)
     try:
         runtime = parse_options(argv)
+        if "--help-requested" in runtime.files:
+            sys.stdout.write(HELP)
+            return 0
+        if "--version-requested" in runtime.files:
+            sys.stdout.write(f"sv_studio {__version__}\n")
+            return 0
         if runtime.files:
             # simv takes no source files; treat them as a usage mistake.
             raise CliError(f"unexpected argument: {runtime.files[0]}")
@@ -547,6 +574,9 @@ def run_main(argv: Iterable[str] | None = None) -> int:
 def dve_main(argv: Iterable[str] | None = None) -> int:
     """Open a waveform GUI, accepting VCS's ``dve -vpd`` syntax."""
     args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        from .desktop import launch_home
+        return launch_home()
     try:
         cfg = parse_options(args)
     except CliError as exc:
@@ -556,26 +586,24 @@ def dve_main(argv: Iterable[str] | None = None) -> int:
         sys.stdout.write(HELP)
         return 0
 
+    if "--version-requested" in cfg.files:
+        sys.stdout.write(f"sv_studio {__version__}\n")
+        return 0
     candidate = cfg.vcd or (cfg.files[-1] if cfg.files else None)
     path = Path(candidate) if candidate else None
     if path is not None and not path.is_file():
-        if path.suffix.lower() in (".vpd", ".fst", ".fsdb"):
-            path = path.with_suffix(".vcd")
         if not path.is_file():
             sys.stderr.write(f"dve: waveform not found: {candidate}\n")
             return 2
     if path is None:
-        for guess in ("waves.vcd", "wavedump.vcd", "examples/adder.vcd"):
-            if Path(guess).is_file():
-                path = Path(guess)
-                break
-        if path is None:
-            sys.stderr.write("dve: no waveform given; try `dve -vpd waves.vcd`\n")
-            return 2
+        from .desktop import launch_home
+        return launch_home()
 
-    html = generate_html(path, title="sv_studio waveform viewer")
-    sys.stdout.write(f"sv_studio: GUI generated at {html}\n")
-    open_html(html)
+    if path.suffix.lower() != ".vcd":
+        sys.stderr.write("dve: native database support currently requires VCD; VPD/FSDB/FST readers are not implemented\n")
+        return 2
+    from .desktop import launch_waveform
+    launch_waveform(path)
     return 0
 
 
@@ -585,6 +613,27 @@ def main(argv: Iterable[str] | None = None) -> int:
         sys.stdout.write(HELP)
         return 0
     command = args[0]
+    if command == "doctor":
+        from .product import doctor
+        return doctor(args[1:])
+    if command == "desktop":
+        from .desktop import launch_home
+        return launch_home()
+    if command == "demo":
+        from .product import example_files
+        return run_main([*example_files(), "-s", "tb", "--stats", *args[1:]])
+    if command == "examples":
+        from .product import export_examples
+        if len(args) != 2:
+            sys.stderr.write("usage: svstudio examples <destination-directory>\n")
+            return 2
+        try:
+            target = export_examples(args[1])
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"svstudio: {exc}\n")
+            return 2
+        sys.stdout.write(f"Examples created in {target}\n")
+        return 0
     if command in ("-h", "--help", "help"):
         sys.stdout.write(HELP)
         return 0

@@ -1,0 +1,6 @@
+include CONTRIBUTING.md
+include DEVELOPMENT_STATUS.md
+recursive-include docs *.md *.csv *.json
+recursive-include tests *.py
+recursive-include scripts *.py *.ps1 *.sh *.tcl
+recursive-include packaging *.py *.spec *.iss

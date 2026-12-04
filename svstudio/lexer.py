@@ -137,7 +137,7 @@ class Lexer:
             if char == "'" and self.peek(1).lower() in "01xz?":
                 digit = self.peek(1).lower()
                 self.advance(2)
-                self.emit("number", "'" + digit, Bits("x" if digit == "?" else digit), start)
+                self.emit("number", "'" + digit, Bits.parse("'" + digit), start)
                 continue
             if char.isdigit() or (char == "'" and self.peek(1).lower() in "sbodh"):
                 self.lex_number(start)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Callable
 
+from dataclasses import dataclass, field
+
 from .logic import Bits, resolve
 
 REG_KINDS = frozenset(
@@ -32,13 +34,20 @@ class Signal:
         self.listeners: list[Callable[[], None]] = []
         self.kernel = None
         self.vcd_enabled = True
-        start = initial if initial is not None else (Bits("z") if kind not in REG_KINDS else Bits("0" * self.width))
-        self.value = start.resize(self.width, signed)
+        default = "z" if kind not in REG_KINDS else ("0" if kind == "bit" else "x")
+        start = initial if initial is not None else Bits(default * self.width)
+        self.value = self.normalize(start)
         self.previous_value = self.value
 
     @property
     def is_variable(self) -> bool:
         return self.kind in REG_KINDS
+
+    def normalize(self, value: Bits) -> Bits:
+        value = value.resize(self.width, self.signed)
+        if self.kind == "bit":
+            value = Bits(value.text.replace("x", "0").replace("z", "0"))
+        return value.as_signed() if self.signed else value
 
     def add_listener(self, callback: Callable[[], None]) -> None:
         if callback not in self.listeners:
@@ -57,7 +66,7 @@ class Signal:
 
     def drive(self, driver: object, value: Bits) -> None:
         """Update one driver and notify listeners when the resolved value changes."""
-        normalized = value.resize(self.width, self.signed)
+        normalized = self.normalize(value)
         if driver in self.drivers:
             del self.drivers[driver]
         self.drivers[driver] = normalized
@@ -70,7 +79,7 @@ class Signal:
 
     def force(self, value: Bits) -> None:
         """Set the resolved value directly (used during initialisation)."""
-        normalized = value.resize(self.width, self.signed)
+        normalized = self.normalize(value)
         if normalized == self.value:
             return
         self.previous_value = self.value
@@ -86,3 +95,31 @@ class Signal:
 
     def __repr__(self) -> str:
         return f"Signal({self.path}, {self.width}b, {self.value}, {self.kind})"
+
+
+@dataclass
+class Memory:
+    name: str
+    width: int
+    left: int
+    right: int
+    path: str = ""
+    data: dict[int, Bits] = field(default_factory=dict)
+
+    @property
+    def size(self) -> int:
+        return abs(self.left - self.right) + 1
+
+    def in_range(self, index: int) -> bool:
+        lo, hi = (self.left, self.right) if self.left <= self.right else (self.right, self.left)
+        return lo <= index <= hi
+
+    def read(self, index: int) -> Bits:
+        if not self.in_range(index):
+            return Bits("x" * self.width)
+        return self.data.get(index, Bits("x" * self.width))
+
+    def write(self, index: int, value: Bits) -> None:
+        if not self.in_range(index):
+            return
+        self.data[index] = value.resize(self.width)

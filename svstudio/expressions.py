@@ -9,6 +9,7 @@ from .context import ReturnSignal, Scope
 from .diagnostics import DiagnosticBag
 from .logic import (
     Bits,
+    SignedBits,
     arithmetic,
     bitnot,
     bitwise,
@@ -87,10 +88,20 @@ class Evaluator:
                 return Bits("1")
             value = self.scope.resolve_value(expr.name)
             if value is None:
+                mem = self.scope.resolve_memory(expr.name)
+                if mem is not None:
+                    return Bits("x" * mem.width)
                 self.warn(f"unresolved identifier {expr.name!r} evaluated as 'x", expr.loc)
                 return Bits("x")
             return value
         if isinstance(expr, A.Select):
+            if isinstance(expr.base, A.Identifier):
+                mem = self.scope.resolve_memory(expr.base.name)
+                if mem is not None:
+                    index = self.eval(expr.index).to_uint()
+                    if index is None:
+                        return Bits("x" * mem.width)
+                    return mem.read(index)
             base = self.eval(expr.base)
             index = self.eval(expr.index).to_uint()
             if index is None:
@@ -138,7 +149,9 @@ class Evaluator:
                 # Both branches are evaluated conservatively; when they agree,
                 # the result is known despite the unknown condition.
                 a, b = self.eval(expr.true_expr), self.eval(expr.false_expr)
-                return a if a == b else Bits("x" * max(a.width, b.width))
+                width = max(a.width, b.width)
+                return Bits("".join(x if x == y else "x" for x, y in
+                                    zip(a.resize(width).text, b.resize(width).text)))
             return self.eval(expr.true_expr) if cond else self.eval(expr.false_expr)
         if isinstance(expr, A.Call):
             return self.eval_call(expr)
@@ -166,7 +179,7 @@ class Evaluator:
         if op in ("==", "!=", "<", "<=", ">", ">="):
             return compare(op, left, right)
         if op in ("<<", ">>", "<<<", ">>>"):
-            return shift(op, left, right, signed=False)
+            return shift(op, left, right, signed=isinstance(left, SignedBits))
         if op in ("+", "-", "*", "/", "%", "**"):
             return arithmetic(op, left, right)
         if op in ("|->", "|=>", "##"):
@@ -278,6 +291,15 @@ def write_lvalue(
             raise ValueError(f"cannot assign to unresolved signal {target.name!r}")
         apply_drive(signal, value, kernel, driver, blocking)
         return
+    if isinstance(target, A.Select) and isinstance(target.base, A.Identifier):
+        memory = scope.resolve_memory(target.base.name)
+        if memory is not None:
+            evaluator = Evaluator(scope, kernel)
+            index = evaluator.eval(target.index).to_uint()
+            if index is None:
+                return
+            memory.write(index, value)
+            return
     if isinstance(target, (A.Select, A.Slice)):
         signal = resolve_base_signal(target.base, scope)
         if signal is None:

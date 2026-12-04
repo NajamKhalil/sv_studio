@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,13 +8,13 @@ version = "0.1.0"
 description = "An open-source SystemVerilog simulator with a VCS-style driver"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [{ name = "Najam Khalil" }]
 keywords = ["systemverilog", "verilog", "simulator", "hdl", "assertions", "vcs"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
-  "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
@@ -28,8 +28,11 @@ vcs = "svstudio.cli:vcs_main"
 simv = "svstudio.cli:simv_main"
 dve = "svstudio.cli:dve_main"
 
+[project.gui-scripts]
+svstudio-desktop = "svstudio.desktop:launch_home"
+
 [tool.setuptools.packages.find]
 include = ["svstudio*"]
 
 [tool.setuptools.package-data]
-svstudio = ["py.typed"]
+svstudio = ["py.typed", "examples/*.sv", "examples/*.f"]

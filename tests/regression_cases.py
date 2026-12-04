@@ -92,7 +92,7 @@ endmodule
 
 CASE_STATEMENTS = r"""
 module tb;
-  logic [1:0] s;
+  logic [1:0] s=0;
   logic [3:0] y;
   always_comb begin
     case (s)

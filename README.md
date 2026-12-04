@@ -1,13 +1,20 @@
 # sv_studio
 
 `sv_studio` is an open-source, dependency-free SystemVerilog simulator. The
-project goal is to provide a usable, extensible alternative to Synopsys VCS for
-learning, small designs, CI smoke tests, and HDL tooling experiments.
+project target is full Synopsys VCS behavioral, command-line, and workflow
+parity, including a proper native desktop DVE and comprehensive feature
+coverage. See [VCS parity requirements](docs/VCS_PARITY.md) for the research
+baseline and implementation criteria.
 
 > Status: early alpha. The simulator runs real event-driven simulations, but it
-> intentionally supports a practical subset of IEEE 1800 rather than the full
-> language. See [Supported subset](#supported-subset) and
+> currently supports only a practical subset of IEEE 1800. A native desktop
+> debugger is implemented, but full DVE behavior and visual parity remain goals.
+> See [Supported subset](#supported-subset) and
 > [Current limitations](#current-limitations).
+
+**Compatibility audit:** [VCS/DVE audit](docs/VCS_DVE_AUDIT.md) identifies
+incorrect behavior in accepted constructs as well as missing features.
+Passing the current test suite does not establish VCS compatibility.
 
 ## Features
 
@@ -27,14 +34,39 @@ learning, small designs, CI smoke tests, and HDL tooling experiments.
 
 ## Requirements
 
-Python 3.10 or newer. No third-party packages are required.
+**Windows users:** install the standalone application; Python is bundled.
+See [installation instructions](docs/INSTALL.md).
+
+**Python package/source development:** Python 3.10 or newer.
+
+The native desktop debugger requires Tkinter/Tk (included with standard Windows
+Python installers; Linux distributions may require their `python3-tk` package).
+
+### Native interactive debugger
+
+After installation, open **SV Studio** from the Start Menu or run from any folder:
+
+```bash
+svstudio demo -gui=dve
+svstudio examples counter-project
+vcs -f counter-project/files.f -s tb -o simv
+```
+
+The debugger starts before simulation. Select an instance to inspect objects;
+double-click signals to add live waveforms. Run, Pause, Step time, and Restart
+control the real simulation. Step time is an integer in the design time unit.
+The console supports `run [duration]`, `step [duration]`, `stop`, `restart`,
+`time`, `get <signal>`, and `add <signal>`; it is not yet a full UCLI/Tcl shell.
+The source pane currently lists loaded source files, without source breakpoints.
+Post-processing supports VCD, signal selection, zoom and a measurement cursor.
+Native VPD/FSDB/FST readers are not implemented.
 
 ## Quick start
 
-Run the bundled counter example directly:
+Run the installed counter example from any directory:
 
 ```bash
-python -m svstudio run -f examples/files.f -s tb --stats
+svstudio demo
 ```
 
 Expected output:
@@ -44,25 +76,32 @@ count=6 at time=72
 assertions: 7 passed, 0 failed
 ```
 
-Compile first, then run the generated simulator:
+Create your own project, compile it, and run its generated simulator:
 
 ```bash
-python -m svstudio vcs -f examples/files.f -s tb -o simv
-python simv                 # Windows: simv.cmd
+svstudio examples counter-project
+cd counter-project
+vcs -f files.f -s tb -o simv
+# Windows:
+.\simv.cmd
+# Python package installation on Linux/macOS:
+./simv
 ```
 
-After installing the package with `pip install .`, the console commands
-`svstudio`, `vcs`, `simv`, and `dve` are available:
+The installed commands are `svstudio`, `vcs`, `simv`, and `dve`.
+The Windows installer handles PATH, desktop shortcuts, runtime and uninstall.
+The Python wheel also supplies these commands in Python's Scripts/bin directory.
 
 ```bash
 svstudio run tb.sv -s tb
 vcs -sverilog -full64 -debug_all -f files.f -s tb -o simv -timescale=1ns/1ps
 ./simv +TESTCASE=smoke -vcd waves.vcd        # Windows: simv.cmd
-./simv -gui=dve                              # generate/open the HTML waveform
-dve -vpd waves.vpd                           # open a dumped waveform
+./simv -gui=dve                              # launch the native debugger
+dve -vcd waves.vcd                           # open a native waveform window
 ```
 
-Run `python -m svstudio --help` for the full option list.
+Run `svstudio --help` for the full option list and `svstudio doctor --desktop`
+to verify the runtime, resources and native desktop.
 
 ## Helper script (VCS-style flow)
 
@@ -90,12 +129,12 @@ TIMESCALE=1ns/1ps DEFINES="+define+RTL_SIM +define+DELAY=0.0" \
 INCDIRS="+incdir+rtl/include" ./scripts/sim.sh simple
 ```
 
-The GUI and dump modes both produce HTML waveform viewers:
+Launch the native debugger or open VCD waveforms:
 
 ```bash
-./simv -gui=dve                  # simulate and open the waveform GUI
+./simv -gui=dve                  # interactively simulate in the native debugger
 ./simv -ucli -i scripts/dump.tcl # write waves.vcd from a UCLI script
-dve -vpd waves.vpd               # open that VCD as a waveform GUI
+dve -vcd waves.vcd               # open that VCD in the native waveform window
 ```
 
 On Windows, run the script from Git Bash or WSL, or use the equivalent
@@ -246,7 +285,7 @@ esac
 | Option | Meaning |
 | --- | --- |
 | `-vcd <file>` / `-vpd <file>` | Write a VCD waveform |
-| `-gui[=dve\|verdi]` | Generate and open an HTML waveform GUI |
+| `-gui[=dve]` | Open the native interactive debugger |
 | `-ucli -i <script.tcl>` | Apply a minimal VCS UCLI dump script |
 | `-max_time <n>` | Stop after `n` time units |
 | `-seed <n>` | Seed `$random` / `$urandom` |
@@ -289,7 +328,9 @@ svstudio/
   assertions.py     immediate and sampled concurrent assertions
   system_tasks.py   $display, $finish, $time, plusargs, file I/O
   vcd.py            VCD writer
-  gui.py            self-contained HTML waveform viewer
+  desktop.py        native Tk desktop debugger and waveform window
+  waveform.py       hierarchical VCD reader
+  gui.py            legacy HTML exporter (not used by CLI GUI commands)
   compiler.py       preprocess -> lex -> parse -> elaborate pipeline
   cli.py            svstudio / vcs / simv / dve command line drivers
 tests/              unittest suite

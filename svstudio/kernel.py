@@ -42,7 +42,10 @@ class DelayWait(Wait):
 
     def install(self, kernel: "Kernel", process: "Process") -> None:
         self.callback = lambda: process.trigger()
-        kernel.schedule_at(kernel.now + self.delay_fs, self.callback)
+        if self.delay_fs == 0:
+            kernel.inactive.append(self.callback)
+        else:
+            kernel.schedule_at(kernel.now + self.delay_fs, self.callback)
 
     def uninstall(self, kernel: "Kernel", process: "Process") -> None:
         if self.callback:
@@ -75,9 +78,11 @@ class EventWait(Wait):
             if kind == "change":
                 triggered = True
             elif kind == "posedge":
-                triggered = signal.previous_value.to_uint() == 0 and signal.value.to_uint() == 1
+                old, new = signal.previous_value.text[-1], signal.value.text[-1]
+                triggered = (old == "0" and new in "1xz") or (old in "xz" and new == "1")
             elif kind == "negedge":
-                triggered = signal.previous_value.to_uint() == 1 and signal.value.to_uint() == 0
+                old, new = signal.previous_value.text[-1], signal.value.text[-1]
+                triggered = (old == "1" and new in "0xz") or (old in "xz" and new == "0")
             elif kind == "edge":
                 triggered = signal.previous_value != signal.value and signal.value.is_fully_known
             else:
@@ -146,6 +151,13 @@ class Kernel:
         self.stdout = stdout if stdout is not None else sys.stdout
         self.now = 0  # femtoseconds
         self.active: deque[Callable[[], None]] = deque()
+        self.inactive: deque[Callable[[], None]] = deque()
+        self.postponed: deque[Callable[[], None]] = deque()
+        self.finalizers = []
+        self.finalizing = False
+        self.finalized = False
+        self.statement_steps = 0
+        self.max_statement_steps = int(self.options.get("max_statement_steps", 200000))
         self.nba: deque[Callable[[], None]] = deque()
         self.delayed: list[tuple[int, int, Callable[[], None]]] = []
         self._event_counter = itertools.count()
@@ -153,7 +165,7 @@ class Kernel:
         self.finished = False
         self.finish_requested = False
         self.exit_code = 0
-        self.time_unit_fs = TIME_UNIT_FS[design.time_unit]
+        self.time_unit_fs = getattr(design, "time_unit_multiplier", 1) * TIME_UNIT_FS[design.time_unit]
         self.max_time_fs = int(self.options.get("max_time", 0) * self.time_unit_fs) if self.options.get("max_time") else None
         self.rng = random.Random(self.options.get("seed", 1))
         self.vcd = None
@@ -167,6 +179,7 @@ class Kernel:
         self.property_state: dict[int, dict] = {}
         self._delta_steps = 0
         self.max_delta_steps = int(self.options.get("max_delta_steps", 200000))
+        self.started = False
 
     # ------------------------------------------------------------------ #
     # Scheduling
@@ -195,6 +208,9 @@ class Kernel:
 
     # ------------------------------------------------------------------ #
     def start(self) -> None:
+        if self.started:
+            return
+        self.started = True
         from .statements import build_processes
 
         for signal in self.design.all_signals:
@@ -217,43 +233,84 @@ class Kernel:
         self.changed_signals.add(signal)
 
     def report_error(self, message: str) -> None:
+        self.exit_code = 1
         self.diag.error(message)
         self.stdout.write(f"error: {message}\n")
 
     def run(self) -> int:
         try:
-            self.start()
-            while not self.finished and not self.finish_requested:
-                if self.active:
-                    self._delta_steps += 1
-                    if self._delta_steps > self.max_delta_steps:
-                        self.report_error("delta-cycle limit exceeded; possible zero-delay oscillation")
-                        break
-                    callback = self.active.popleft()
-                    callback()
-                    continue
-                if self.nba:
-                    callbacks = list(self.nba)
-                    self.nba.clear()
-                    for callback in callbacks:
-                        callback()
-                    continue
-                self.settle()
-                if not self.delayed:
-                    break
-                when, _, callback = heapq.heappop(self.delayed)
-                if self.max_time_fs is not None and when > self.max_time_fs:
-                    break
-                self.now = max(self.now, when)
-                self._delta_steps = 0
-                self._needs_settle = True
-                callback()
+            while self.advance():
+                pass
         finally:
-            if self.vcd is not None:
-                self.vcd.close()
+            self.close()
         return self.exit_code
 
+    def advance(self, until_fs: int | None = None, budget: int = 1000) -> bool:
+        """Execute a bounded batch; preserve queues when paused at a time boundary.
+
+        Return whether execution remains runnable. A time boundary is inclusive:
+        active and NBA work at that time is drained before returning.
+        """
+        if until_fs is not None and until_fs < self.now:
+            raise ValueError("cannot run backwards")
+        self.start()
+        for _ in range(budget):
+            if self.finished or self.finish_requested:
+                self.settle()
+                return False
+            if self.active:
+                self._delta_steps += 1
+                if self._delta_steps > self.max_delta_steps:
+                    self.report_error("delta-cycle limit exceeded; possible zero-delay oscillation")
+                    self.exit_code = 1
+                    self.finished = True
+                    return False
+                self.active.popleft()()
+            elif self.inactive:
+                self.active.extend(self.inactive)
+                self.inactive.clear()
+            elif self.nba:
+                callbacks = list(self.nba)
+                self.nba.clear()
+                for callback in callbacks:
+                    callback()
+            else:
+                self.settle()
+                if not self.delayed:
+                    self.finished = True
+                    return False
+                when = self.delayed[0][0]
+                if self.max_time_fs is not None and when > self.max_time_fs:
+                    self.finished = True
+                    return False
+                if until_fs is not None and when > until_fs:
+                    self.now = until_fs
+                    return False
+                when, _, callback = heapq.heappop(self.delayed)
+                self.now = max(self.now, when)
+                self._delta_steps = 0
+                self.statement_steps = 0
+                callback()
+        return True
+
+    def close(self) -> None:
+        """Release waveform resources on completion or debugger shutdown."""
+        if not self.finalized:
+            self.finalized = True
+            self.finalizing = True
+            for process in self.finalizers:
+                process.step()
+            self.finalizing = False
+        for handle in self.open_files.values():
+            handle.close()
+        self.open_files.clear()
+        if self.vcd is not None:
+            self.vcd.close()
+            self.vcd = None
+
     def settle(self) -> None:
+        while self.postponed:
+            self.postponed.popleft()()
         for monitor in list(self.monitors):
             monitor()
         if self.vcd is not None and self.changed_signals:

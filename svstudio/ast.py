@@ -206,6 +206,7 @@ class ContinueStmt(Stmt):
 
 @dataclass
 class AssertionStmt(Stmt):
+    pass_action: Stmt | None = None
     kind: str = "assert"
     expr: Expr | None = None
     action: Stmt | None = None

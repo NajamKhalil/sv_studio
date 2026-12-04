@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from .logic import Bits
-from .signals import Signal
+from .signals import Memory, Signal
 
 if TYPE_CHECKING:
     from .elaboration import Instance
@@ -87,6 +87,11 @@ class Scope:
         if signal is not None:
             return signal
         return None
+
+    def resolve_memory(self, name: str) -> Memory | None:
+        if self.instance is None or "." in name or name.startswith("$root"):
+            return None
+        return self.instance.memories.get(name)
 
     def _resolve_hierarchical(self, name: str) -> Signal | None:
         if self.instance is None or self.instance.design is None:

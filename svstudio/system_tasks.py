@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from .context import Scope
 from .diagnostics import SourceLocation
+from . import ast as A
 from .logic import Bits, SignedBits
 
 if TYPE_CHECKING:
@@ -191,8 +192,22 @@ def call_system_task(
     if name == "$clog2":
         number = args[0].to_uint() if args else None
         return Bits.from_int(max(0, math.ceil(math.log2(number))) if number else 0, 32)
-    if name in ("$bits", "$size", "$typename"):
+    if name in ("$bits", "$size"):
+        if call_expr is not None and call_expr.args:
+            arg_expr = call_expr.args[0]
+            if isinstance(arg_expr, A.Identifier) and scope.instance is not None:
+                mem = scope.resolve_memory(arg_expr.name)
+                if mem is not None:
+                    return Bits.from_int(mem.width * mem.size, 32)
+                sig = scope.resolve_signal(arg_expr.name)
+                if sig is not None:
+                    return Bits.from_int(sig.width, 32)
+                val = scope.resolve_value(arg_expr.name)
+                if val is not None:
+                    return Bits.from_int(val.width, 32)
         return Bits.from_int(args[0].width if args else 0, 32)
+    if name == "$typename":
+        return Bits.from_int(0, 32)
     if name in ("$signed", "$unsigned"):
         value = args[0] if args else Bits("0")
         return SignedBits(value.text) if name == "$signed" else Bits(value.text)
@@ -207,14 +222,19 @@ def call_system_task(
             mode = decode_string(args[1]).lower() if len(args) > 1 else "w"
             path = Path(decode_string(args[0]))
             fd = max(kernel.open_files, default=31) + 1
-            handle = path.open("a" if "a" in mode else "w", encoding="utf-8")
+            if mode not in ("r", "w", "a", "r+", "w+", "a+", "rb", "wb", "ab", "rb+", "wb+", "ab+"):
+                return Bits.from_int(0, 32)
+            try:
+                handle = path.open(mode.replace("b", ""), encoding="utf-8")
+            except OSError:
+                return Bits.from_int(0, 32)
             kernel.open_files[fd] = handle
             return Bits.from_int(fd, 32)
         return Bits.from_int(0, 32)
     if name == "$test$plusargs":
         wanted = decode_string(args[0]) if args else ""
         plusargs = (kernel.options.get("plusargs") or set()) if kernel else set()
-        matched = any(arg == wanted or arg.startswith(wanted + "=") for arg in plusargs)
+        matched = any(arg.startswith(wanted) for arg in plusargs)
         return Bits("1" if matched else "0")
     if name == "$value$plusargs":
         return _value_plusargs(args, scope, kernel, call_expr)
@@ -314,4 +334,4 @@ def call_system_task(
     if name == "$sformatf":
         return encode_string(format_message(args[0] if args else Bits("0"), args[1:], scope))
 
-    return Bits("0")
+    raise ValueError(f"unsupported system task/function {name} at {loc}")

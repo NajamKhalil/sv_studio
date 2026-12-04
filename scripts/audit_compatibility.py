@@ -1,0 +1,187 @@
+"""Reproducible, bounded compatibility probes; not a full VCS conformance suite.
+
+Run from any directory with Python, or pass --executable to audit an installed
+standalone runtime. Expectations are language/workflow requirements, not outputs
+captured from a licensed VCS installation.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+CASES = [
+    dict(id="basic_nba", body='logic a; initial begin a=0; a<=1; #1 $display("a=%b",a); $finish; end',
+         expected="a=1"),
+    dict(id="uninitialized_logic", body='logic a; initial begin $display("a=%b",a); $finish; end',
+         expected="a=x"),
+    dict(id="integer_types", body='byte b; shortint s; int i; longint l; initial begin $display("widths=%0d,%0d,%0d,%0d",$bits(b),$bits(s),$bits(i),$bits(l)); $finish; end',
+         expected="widths=8,16,32,64"),
+    dict(id="two_state_coercion", body='bit b; initial begin b=1\'bx; $display("b=%b",b); $finish; end',
+         expected="b=0"),
+    dict(id="unpacked_memory", body='logic [7:0] mem [0:3]; initial begin $display("bits=%0d",$bits(mem)); $finish; end',
+         expected="bits=32"),
+    dict(id="separate_initializers", body='logic [3:0] a=1,b=2; initial begin $display("a=%0d b=%0d",a,b); $finish; end',
+         expected="a=1 b=2"),
+    dict(id="unbased_unsized_fill", body='logic [7:0] a; initial begin a=\'1; $display("a=%b",a); $finish; end',
+         expected="a=11111111"),
+    dict(id="unknown_ternary_merge", body='logic [3:0] a; initial begin a=1\'bx ? 4\'b1010 : 4\'b1000; $display("matches=%0d",a===4\'b10x0); $finish; end',
+         expected="matches=1"),
+    dict(id="signed_arithmetic_shift", body='logic signed [7:0] a; initial begin a=8\'h80; $display("a=%b",a>>>1); $finish; end',
+         expected="a=11000000"),
+    dict(id="final_order", body='initial begin #1 $display("RUN"); $finish; end final $display("FINAL");',
+         expected="RUN\nFINAL"),
+    dict(id="finish_stops_block", body='initial begin $display("BEFORE"); $finish; $display("AFTER"); end',
+         expected="BEFORE", absent="AFTER"),
+    dict(id="strobe_postponed", body='logic a; initial begin a=0; a<=1; $strobe("a=%b",a); #1 $finish; end',
+         expected="a=1"),
+    dict(id="zero_delay_inactive", body='logic a; initial begin a=0; a<=1; #0 $display("a=%b",a); #1 $finish; end',
+         expected="a=0"),
+    dict(id="task_timing", body='task tick; #5 $display("task_time=%0d",$time); endtask initial begin tick(); $finish; end',
+         expected="task_time=5"),
+    dict(id="posedge_x_to_one", body='logic clk; integer n=0; always @(posedge clk) n=n+1; initial begin clk=1\'bx; #1 clk=1; #1 $display("n=%0d",n); $finish; end',
+         expected="n=1"),
+    dict(id="assert_pass_action", body='initial begin assert(0) $display("PASS_ACTION"); $finish; end',
+         expected="Assertion failure", absent="PASS_ACTION"),
+    dict(id="assert_else_guard", body='initial begin assert(1) else $display("BAD_ELSE"); $display("DONE"); $finish; end',
+         expected="DONE", absent="BAD_ELSE"),
+    dict(id="fopen_read_preserves_input", body='integer fd; initial begin fd=$fopen("input.txt","r"); $fclose(fd); $finish; end',
+         files={"input.txt": "KEEP_INPUT_CONTENT"}, artifact="input.txt",
+         artifact_contains="KEEP_INPUT_CONTENT", expected=""),
+    dict(id="non_yielding_loop", body='initial forever begin end',
+         expect_error=True, expected="Non-yielding process must be bounded/interruptible by this debugger"),
+    dict(id="plusarg_prefix", body='initial begin $display("match=%0d",$test$plusargs("FOO")); $finish; end',
+         args=["+FOOBAR"], expected="match=1"),
+    dict(id="timescale_multiplier", source='`timescale 10ns/1ps\nmodule tb; logic a; initial begin $dumpfile("trace.vcd"); a=0; #1 a=1; #1 $finish; end endmodule',
+         expected="", artifact="trace.vcd", artifact_contains="#10000"),
+    dict(id="unsupported_system_task_diagnostic", body='initial begin $nonexistent_audit_task(); $finish; end',
+         expect_error=True, expected="Unsupported system task must be diagnosed"),
+    dict(id="missing_memory_file_diagnostic", body='logic [7:0] mem [0:3]; initial begin $readmemh("missing.hex",mem); $finish; end',
+         expect_error=True, expected="Missing memory input must be diagnosed"),
+    dict(id="package_import", source='package p; parameter N=7; endpackage\nmodule tb; import p::*; initial begin $display("N=%0d",N); $finish; end endmodule',
+         expected="N=7"),
+    dict(id="interface", source='interface bus_if; logic a; endinterface\nmodule tb; bus_if b(); initial begin b.a=1; $display("a=%b",b.a); $finish; end endmodule',
+         expected="a=1"),
+    dict(id="class_randomization", source='class packet; rand bit [7:0] value; constraint c {value==7;} endclass\nmodule tb; packet p; initial begin p=new; if(p.randomize()) $display("value=%0d",p.value); $finish; end endmodule',
+         expected="value=7"),
+    dict(id="struct_enum", body='typedef enum {IDLE, BUSY} state_t; typedef struct packed {logic [3:0] a;} word_t; state_t state; word_t word; initial begin state=BUSY; word.a=5; $display("value=%0d",word.a); $finish; end',
+         expected="value=5"),
+    dict(id="dynamic_array", body='int a[]; initial begin a=new[3]; $display("size=%0d",a.size()); $finish; end',
+         expected="size=3"),
+    dict(id="fork_join", body='initial begin fork #1 $display("A"); #2 $display("B"); join $display("DONE"); $finish; end',
+         expected="A\nB\nDONE"),
+    dict(id="covergroup", body='bit clk; covergroup cg @(posedge clk); coverpoint clk; endgroup cg c=new; initial begin $display("COVER_READY"); $finish; end',
+         expected="COVER_READY"),
+    dict(id="sva_disable_iff", body='logic clk=0; logic reset=1; always #1 clk=~clk; assert property (@(posedge clk) disable iff(reset) 1); initial begin #3 $display("DONE"); $finish; end',
+         expected="DONE"),
+    dict(id="gate_primitive", body='wire a; not n(a,1\'b0); initial begin #1 $display("a=%b",a); $finish; end',
+         expected="a=1"),
+    dict(id="force_release", body='logic a; initial begin a=0; force a=1; $display("a=%b",a); release a; $finish; end',
+         expected="a=1"),
+    dict(id="coverage_cli", body='initial begin $display("DONE"); $finish; end',
+         args=["-cm", "line+cond+tgl+fsm+branch"], expected="DONE"),
+    dict(id="library_cli", body='initial begin $display("DONE"); $finish; end',
+         args=["-y", "."], expected="DONE"),
+    dict(id="xprop_cli", body='initial begin $display("DONE"); $finish; end',
+         args=["-xprop"], expected="DONE"),
+    dict(id="ucli_run_boundary", body='initial begin #1 $display("ONE"); #10 $display("ELEVEN"); $finish; end',
+         mode="snapshot", args=["-ucli", "-i", "commands.tcl"],
+         files={"commands.tcl": "run 1\nquit\n"}, expected="ONE", absent="ELEVEN"),
+    dict(id="ucli_script_error", body='initial $finish;', mode="snapshot",
+         args=["-ucli", "-i", "commands.tcl"],
+         files={"commands.tcl": "definitely_not_a_command\n"}, expect_error=True,
+         expected="Invalid UCLI command must be diagnosed"),
+    dict(id="dve_session_cli", mode="dve", args=["-session", "session.tcl"],
+         files={"session.tcl": ""}, expected="",
+         note="Only command acceptance checked; success would not prove session restoration."),
+    dict(id="binary_vpd_output", body='logic a; initial begin a=0; #1 a=1; #1 $finish; end',
+         args=["-vpd", "trace.vpd"], expect_error=True,
+         expected="not implemented", artifact="trace.vpd", artifact_absent=True),
+    dict(id="unknown_plus_switch", body='initial begin $display("DONE"); $finish; end',
+         args=["+notimingcheck"], expected="DONE", require_option=True,
+         note="Acceptance is not evidence of the requested simulator option; inspect CliConfig.plusargs."),
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--executable", type=Path)
+    parser.add_argument("--strict", action="store_true",
+                        help="Exit nonzero if any probe is not a match (a compatibility gate)")
+    parser.add_argument("--output", type=Path, default=Path("docs/audit/probe_results.json"))
+    opts = parser.parse_args()
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(root)
+    command = [str(opts.executable.resolve())] if opts.executable else [sys.executable, "-m", "svstudio"]
+    results = []
+    for case in CASES:
+        with tempfile.TemporaryDirectory(prefix="svstudio-audit-") as folder:
+            cwd = Path(folder)
+            source = case.get("source", f"module tb;\n{case.get('body', '')}\nendmodule\n")
+            (cwd / "tb.sv").write_text(source, encoding="utf-8")
+            for name, text in case.get("files", {}).items():
+                (cwd / name).write_text(text, encoding="utf-8")
+            argv = ["run", "tb.sv", "-s", "tb", *case.get("args", [])]
+            if case.get("mode") == "dve":
+                argv = ["dve", *case["args"]]
+            result = {key: value for key, value in case.items() if key not in ("body", "source")}
+            result["source"] = source
+            try:
+                if case.get("mode") == "snapshot":
+                    built = subprocess.run([*command, "vcs", "tb.sv", "-s", "tb", "-o", "simv"],
+                                           cwd=cwd, env=env, capture_output=True, text=True, timeout=5)
+                    if built.returncode:
+                        raise RuntimeError(built.stdout + built.stderr)
+                    argv = ["simv", "--snapshot", str(cwd / "simv.svstudio.json"), *case.get("args", [])]
+                run = subprocess.run([*command, *argv], cwd=cwd, env=env,
+                                     capture_output=True, text=True, timeout=5)
+                output = run.stdout + run.stderr
+                result.update(returncode=run.returncode, stdout=run.stdout, stderr=run.stderr)
+                if case.get("expect_error"):
+                    matched = run.returncode != 0 and ("error" in output.lower() or "unsupported" in output.lower())
+                else:
+                    matched = run.returncode == 0 and case["expected"] in output
+                    matched = matched and case.get("absent", "\0") not in output
+                if case.get("artifact"):
+                    path = cwd / case["artifact"]
+                    text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+                    result["artifact_text"] = text
+                    if case.get("artifact_absent"):
+                        matched = matched and not target.exists()
+                    if "artifact_contains" in case:
+                        matched = matched and case["artifact_contains"] in text
+                    if "artifact_not_starts" in case:
+                        matched = matched and bool(text) and not text.startswith(case["artifact_not_starts"])
+                result["status"] = "MATCH" if matched else ("REJECTED" if run.returncode else "MISMATCH")
+                if case.get("require_option") and run.returncode == 0:
+                    result["status"] = "UNVERIFIED_ACCEPTANCE"
+            except subprocess.TimeoutExpired:
+                result["status"] = "TIMEOUT"
+            except Exception as exc:
+                result.update(status="HARNESS_ERROR", error=str(exc))
+            results.append(result)
+            print(f"{case['id']}: {result['status']}")
+    report = {
+        "date": datetime.now(timezone.utc).isoformat(),
+        "runtime": str(opts.executable) if opts.executable else "source checkout",
+        "scope": "Targeted audit probes, not exhaustive conformance or VCS differential testing",
+        "summary": dict(Counter(result["status"] for result in results)),
+        "results": results,
+    }
+    opts.output.parent.mkdir(parents=True, exist_ok=True)
+    opts.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report["summary"]))
+    return int(opts.strict and any(result["status"] != "MATCH" for result in results))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

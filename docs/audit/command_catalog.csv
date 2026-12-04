@@ -1,0 +1,279 @@
+section,signature,status,evidence
+Compile-Time Options,-ad=<partition_filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ams,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ams_discipline <discipline_name>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ams_iereport,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-as <assembler>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ASFLAGS <options>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-assert <keyword_argument>,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-C,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cc <compiler>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-CC <options>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-CFLAGS <options>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm line|cond|fsm|tgl|branch|assert,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_assert_hier <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_cond <arguments>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_constfile <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_count,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_glitch <period>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_dir <directory_path_name>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_fsmcfg <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_fsmopt <keyword_argument>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_fsmresetfilter <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_hier <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_ignorepragmas,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_report <arguments>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_libs yv|celldefine,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_line <arguments>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_noconst,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_seqnoconst,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_tglfile <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cm_tgl mda,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-cpp,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-debug_access,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-debug_pp,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-debug,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-debug_all,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-dve_opt <dve_option>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-e <new_name_for_main>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-f <filename>,PARTIAL,Filelist supported with different tokenization/path behavior
+Compile-Time Options,-F <filename>,PARTIAL,Treated identically to -f
+Compile-Time Options,-file filename,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-full64,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-gen_asm,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-gen_c,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-gen_obj,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-h or -help,PARTIAL,Help exists; documented -help alias not implemented
+Compile-Time Options,-ID,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ignore <keyword_argument>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-j<number_of_processes>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-kdb[=option],IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-l <filename>,PARTIAL,Batch log exists; desktop output goes to its separate console
+Compile-Time Options,-ld <linker>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-LDFLAGS <options>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-lmc-swift,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-lmc-swift-template <swift_model_name>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-l<name>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-load <shared_VPI_library>:<registration_routine>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-Marchive=<number_of_module_definitions>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-Mdelete,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-mhdl,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-Mlib=<directory>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-Mmakeprogram=<program>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-Mupdate[=0],IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-negdelay,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-noIncrComp,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-notice,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-ntb_cmp,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_define <macro>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_filext <.ext>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_incdir <directory_path>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_noshell,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_opts <keyword_argument>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_shell_only,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_sfname <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_sname <module_name>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_spath,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_vipext <.ext>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ntb_vl,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-o <name>,PARTIAL,"Names launcher/snapshot, not a native compiled design"
+Compile-Time Options,-ovac,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_debug or -ova_debug_vpd,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_file <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_filter_past,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_filter_last,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_enable_diag,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_inline,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_lint,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ova_lint_magellan,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-override-cflags,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-override_timescale=<time_unit>/<time_precision>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-P <pli.tab>,CONFLICT,VCS PLI table option is repurposed for a parameter assignment
+Compile-Time Options,-parameters <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-platform,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-pvalue+<parameter_hierarchical_name>=<value>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-q,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-R,PARTIAL,Compile then run subset
+Compile-Time Options,-sim_res=<time_precision>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-sv_pragma,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-sysc,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-syslib <libs>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-timescale=<time_unit>/<time_precision>,PARTIAL,"Unit multiplier, per-scope timing and precision not implemented correctly"
+Compile-Time Options,-u,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-ucli,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Compile-Time Options,-V,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-v <filename>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-vera,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-vera_dbind,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,"-vhdlelab ""<command_line_options>""",UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-Vt,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-y <directory_pathname>,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,+allmtm,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+applylearn[+<filename>],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+autoprotect[<file_suffix>],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+auto2protect[<file_suffix>],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+auto3protect[<file_suffix>],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+bidir+1,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+charge_decay,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+csdf+precompile,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+csdf+precomp+dir+<directory>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+csdf+precomp+ext+<ext>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+define+<macro_name>=<value>,PARTIAL,Implemented subset; compiler/preprocessor conformance not established
+Compile-Time Options,+delay_mode_distributed,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+delay_mode_path,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+delay_mode_unit,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+delay_mode_zero,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+deleteprotected,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+error+<n>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+incdir+<directory>,PARTIAL,Implemented subset; compiler/preprocessor conformance not established
+Compile-Time Options,+libext+<extension>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+liborder,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+librescan,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+libverbose,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,"+lint=[no]ID|none|all,...",PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+maxdelays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+memcbk,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+mindelays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+multisource_int_delays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+nbaopt,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+neg_tchk,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+nocelldefinepli+0|1|2,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+noerrorIOPCWM,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+nolibcell,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+nospecify,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+notimingcheck,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+nowarnTFMPC,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+no_notifier,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+no_tchk_msg,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+optconfigfile+<filename>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+overlap,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pathpulse,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pli_unprotected,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+plusarg_save,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+plusarg_ignore,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+print+bidir+warn,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+protect[<file_suffix>],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pulse_e/<number>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pulse_int_e/<number>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pulse_int_r/<number>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pulse_on_event,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pulse_on_detect,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+pulse_r/<number>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+putprotect+<target_dir>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,-race,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-race=all,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,-racecd,UNSUPPORTED,No matching tool option handler
+Compile-Time Options,+race_maxvecsize=<size>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+rad,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+sdfprotect[<file_suffix>],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+sdf_nocheck_celltype,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+sdfverbose,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+spl_read,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+systemverilogext+<ext>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+tetramax,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+timopt+<clock_period>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+transport_int_delays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+transport_path_delays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+typdelays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+v2k,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vc[+abstract][+allhdrs][+list],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+dumpvars,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+flush+log,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+flush+all,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+initmem+0|1|x|z,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+initreg+0|1|x|z,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+lic+vcsi,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcsi+lic+vcs,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+lic+wait,IGNORED,Explicit no-op in IGNORED_FLAGS
+Compile-Time Options,+vcsi+lic+wait,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+fsdbon,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+vcdpluson,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vcs+mipdexpand,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+verilog1995ext+<ext>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+verilog2001ext+<ext>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vhdllib+<logical_libname>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,+vpi,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Compile-Time Options,"+warn=[no]ID|none|all,...",PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,-a <filename>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-assert <keyword_argument>,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Runtime Options,-cm line|cond|fsm|tgl|branch|assert,UNSUPPORTED,No matching tool option handler
+Runtime Options,-cm_dir <directory_path_name>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-cm_glitch <period>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-cm_log <filename>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-cm_name <filename>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-cm_tglfile <filename>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-E <program>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-grw <filename>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-gui[=<dve|verdi>],PARTIAL,"Native custom debugger, not full DVE/Verdi behavior"
+Runtime Options,-i <filename>,PARTIAL,Regex dumpfile extraction instead of UCLI/Tcl execution
+Runtime Options,-k <filename> | off,UNSUPPORTED,No matching tool option handler
+Runtime Options,-l <filename>,PARTIAL,Batch log exists; desktop output goes to its separate console
+Runtime Options,-ova_filter,UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_max_fail <N>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_max_success <N>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_name <name | /<pathname>/<name>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_report [<filename>],UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_simend_max_fail <N>,UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_success,UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_quiet [1],UNSUPPORTED,No matching tool option handler
+Runtime Options,-ova_verbose,UNSUPPORTED,No matching tool option handler
+Runtime Options,-q,UNSUPPORTED,No matching tool option handler
+Runtime Options,-sverilog,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Runtime Options,-ucli,IGNORED,Bare token ignored; arguments/suboptions are not implemented
+Runtime Options,-V,UNSUPPORTED,No matching tool option handler
+Runtime Options,-vcd <filename>,PARTIAL,"Minimal VCD writer, not complete dump task semantics"
+Runtime Options,-verdi,UNSUPPORTED,No matching tool option handler
+Runtime Options,-verdi_opts,UNSUPPORTED,No matching tool option handler
+Runtime Options,+vcdfile+<filename>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,"-vhdlrun ""<scsim command line options>""",UNSUPPORTED,No matching tool option handler
+Runtime Options,-xzcheck [nofalseneg],UNSUPPORTED,No matching tool option handler
+Runtime Options,+maxdelays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+mindelays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+no_notifier,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+no_pulse_msg,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+no_tchk_msg,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+notimingcheck,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_cache_dir=<path_name_to_directory>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_debug_on_error,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_enable_solver_trace=<value>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_enable_solver_trace_on_failure=<value>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_exit_on_error[=<value>],PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_load=path_name_to_libtb.so,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_random_seed=<value>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_solver_mode=<value>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+ntb_stop_on_error,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+override_model_delays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+sdfverbose,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+typdelays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+dumparrays,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+dumpoff+<t>+<ht>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+dumpon+<t>+<ht>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+dumpvarsoff,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+finish+<t>+<ht>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+grwavesoff,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+ignorestop,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+flush+log,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+flush+dump,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+flush+fopen,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+flush+all,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+learn+pli,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+lic+vcsi,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcsi+lic+vcs,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+lic+wait,IGNORED,Explicit no-op in IGNORED_FLAGS
+Runtime Options,+vcsi+lic+wait,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+mipd+noalias,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+nostdout,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vcs+stop+<t>+<ht>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vera_load=<filename.vro>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Runtime Options,+vera_mload=<filename>,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Options for Specifying How VCS Writes the VPD File,-vpd_file <filename>,UNSUPPORTED,No matching tool option handler
+Options for Specifying How VCS Writes the VPD File,-vpd_fileswitchsize <number_in_MB>,UNSUPPORTED,No matching tool option handler
+Options for Specifying How VCS Writes the VPD File,-vpd_bufsize <MB>,UNSUPPORTED,No matching tool option handler
+Options for Specifying How VCS Writes the VPD File,-vpd_filesize <MB>,UNSUPPORTED,No matching tool option handler
+Options for Specifying How VCS Writes the VPD File,-vpd_noupdate,UNSUPPORTED,No matching tool option handler
+Options for Specifying How VCS Writes the VPD File,-vpd_compression low|medium|high,UNSUPPORTED,No matching tool option handler
+Options for Specifying How VCS Writes the VPD File,+vpdnocompress,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Options for Specifying How VCS Writes the VPD File,+vpdignore,PLUSARG_ONLY,Stored as a user plusarg; requested tool behavior is not implemented
+Options For Calling The vcd2vpd and vpd2vcd Utilities,-vcd2vpd <vcd_filename> <vcdplus_filename>,UNSUPPORTED,No matching tool option handler
+Options For Calling The vcd2vpd and vpd2vcd Utilities,-vpd2vcd <vcdplus_filename> <vcd_filename>,UNSUPPORTED,No matching tool option handler
