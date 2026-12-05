@@ -1,5 +1,9 @@
 # sv_studio
 
+**[Project status (HTML)](STATUS.html)** ·
+**[Folder guide](docs/PROJECT_LAYOUT.md)** ·
+**[Development handoff](DEVELOPMENT_STATUS.md)**
+
 `sv_studio` is an open-source, dependency-free SystemVerilog simulator. The
 project target is full Synopsys VCS behavioral, command-line, and workflow
 parity, including a proper native desktop DVE and comprehensive feature
@@ -30,6 +34,12 @@ Passing the current test suite does not establish VCS compatibility.
 - VCD waveform output
 - Preprocessor: `` `define ``, `` `include ``, `` `ifdef ``/`` `ifndef ``/`` `else ``,
   `` `timescale ``, macros with arguments
+  - Source-position-aware `` `default_nettype wire/tri/none `` with implicit-net
+    elaboration and diagnostics; `` `resetall `` restores wire and default
+    timescale state without clearing macros. Includes share directive state;
+    separate source files remain separate preprocessing units. Other default
+    net types are rejected. Inline directives, complete port/generate scoping,
+    and per-instance mixed-timescale simulation remain incomplete.
 - VCS-style driver: `vcs` compiles a snapshot, `simv` runs it, and `dve` opens waveforms
 
 ## Requirements

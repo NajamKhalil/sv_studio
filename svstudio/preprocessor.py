@@ -32,6 +32,8 @@ class PreprocessedSource:
     line_map: list[tuple[str, int]]
     defines: dict[str, Macro]
     timescales: list[tuple[int, str, int, str]] = field(default_factory=list)
+    nettypes: list[str] = field(default_factory=list)
+    timescale_map: list[tuple[int, str, int, str] | None] = field(default_factory=list)
 
 
 @dataclass
@@ -57,6 +59,11 @@ class Preprocessor:
             self.defines[name] = Macro(name, None, value)
         self.output: list[str] = []
         self.line_map: list[tuple[str, int]] = []
+        self.nettypes: list[str] = []
+        self.default_nettype = "wire"
+        self.current_timescale: tuple[int, str, int, str] | None = None
+        self.timescale_map: list[tuple[int, str, int, str] | None] = []
+        self._in_comment = False
         self._depth = 0
 
     # ------------------------------------------------------------------ #
@@ -64,15 +71,49 @@ class Preprocessor:
         file = Path(path)
         text = file.read_text(encoding="utf-8", errors="replace")
         self._process_text(text, str(file))
-        return PreprocessedSource("\n".join(self.output) + "\n", self.line_map, self.defines, self.timescales)
+        return PreprocessedSource("\n".join(self.output) + "\n", self.line_map, self.defines,
+                                  self.timescales, self.nettypes, self.timescale_map)
 
     def process_text(self, text: str, filename: str) -> PreprocessedSource:
         self._process_text(text, filename)
-        return PreprocessedSource("\n".join(self.output) + "\n", self.line_map, self.defines, self.timescales)
+        return PreprocessedSource("\n".join(self.output) + "\n", self.line_map, self.defines,
+                                  self.timescales, self.nettypes, self.timescale_map)
 
     def _emit(self, line: str, filename: str, line_number: int) -> None:
         self.output.append(line)
         self.line_map.append((filename, line_number))
+        self.nettypes.append(self.default_nettype)
+        self.timescale_map.append(self.current_timescale)
+
+    def _strip_comments(self, line: str) -> str:
+        """Blank comments without moving diagnostic columns or touching strings."""
+        result = list(line)
+        index = 0
+        while index < len(line):
+            if self._in_comment:
+                end = line.find("*/", index)
+                stop = len(line) if end < 0 else end + 2
+                result[index:stop] = " " * (stop - index)
+                self._in_comment = end < 0
+                index = stop
+            elif line.startswith("/*", index):
+                self._in_comment = True
+            elif line.startswith("//", index):
+                result[index:] = " " * (len(line) - index)
+                break
+            elif line[index] == '"':
+                index += 1
+                while index < len(line):
+                    if line[index] == "\\":
+                        index += 2
+                    elif line[index] == '"':
+                        index += 1
+                        break
+                    else:
+                        index += 1
+            else:
+                index += 1
+        return "".join(result)
 
     def _process_text(self, text: str, filename: str) -> None:
         self._depth += 1
@@ -91,6 +132,7 @@ class Preprocessor:
                 raw = raw.rstrip()[:-1] + " " + lines[index + 1].lstrip()
                 index += 1
             loc = SourceLocation(filename, line_number, 1)
+            raw = self._strip_comments(raw)
             stripped = raw.strip()
             current_active = all(c.active for c in conditionals)
 
@@ -136,8 +178,22 @@ class Preprocessor:
                         parsed = self.parse_timescale(rest)
                         if parsed:
                             self.timescales.append(parsed)
+                            self.current_timescale = parsed
                         else:
                             self.diag.warning(f"unrecognised `timescale {rest!r}", loc)
+                    elif current_active and directive == "default_nettype":
+                        if rest in ("wire", "tri", "none"):
+                            self.default_nettype = rest
+                        elif rest in ("wand", "wor", "triand", "trior", "trireg", "tri0", "tri1", "uwire"):
+                            self.diag.error(f"unsupported `default_nettype {rest}: net resolution is not implemented", loc)
+                        else:
+                            self.diag.error(f"invalid `default_nettype {rest!r}", loc)
+                    elif current_active and directive == "resetall":
+                        if rest:
+                            self.diag.error("`resetall takes no arguments", loc)
+                        else:
+                            self.default_nettype = "wire"
+                            self.current_timescale = None
                     elif directive == "line":
                         pass  # keep physical line information; good enough for diagnostics
                     elif directive not in DIRECTIVES_WITH_NO_OUTPUT:

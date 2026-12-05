@@ -6,6 +6,12 @@ may expire and they will ask to continue later. Update it after milestones,
 test results, blockers and before ending a work session. Record exact next steps
 and pending checks; distinguish completed implementation from planned features.
 
+After each feature milestone, update `docs/audit/feature_matrix.json` and this
+handoff, then run `python scripts/update_status.py` to regenerate root
+`STATUS.html` and synchronize the packaged inventory. Use `--watch` during
+development for immediate regeneration on saved metadata changes. CI checks
+freshness with `--check`. See `docs/PROJECT_LAYOUT.md` for folder organization.
+
 The user's explicit target is an exact replica of Synopsys VCS, including the
 UI and all features. Treat comprehensive behavioral, command-line, workflow,
 and visual parity as the long-term goal, with a proper native desktop DVE.

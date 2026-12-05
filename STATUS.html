@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
+<title>SV Studio — Development status</title>
+<style>
+:root { color-scheme: light; font-family: system-ui, sans-serif; color:#18283d; background:#f1f5fa }
+body { max-width:1400px; margin:auto; padding:28px }
+header, section, details { background:white; border:1px solid #dae2ec; border-radius:12px; padding:24px; margin-bottom:20px }
+h1 { margin:0 0 12px } h2 { font-size:1.2rem }
+a { color:#1557ad } nav { display:flex; gap:20px; flex-wrap:wrap }
+.cards { display:flex; flex-wrap:wrap; gap:12px; margin:20px 0 }
+.card { background:white; border:1px solid #dae2ec; border-radius:10px; padding:16px; flex:1 }
+.card strong { display:block; font-size:2rem }
+.notice { border-left:4px solid #c48108; padding:12px; background:#fff5df }
+small { font-size:.8rem; color:#52647b; font-weight:normal }
+.table-wrap { overflow:auto } table { width:100%; border-collapse:collapse; text-align:left }
+th, td { padding:12px; border-bottom:1px solid #e4eaf1; vertical-align:top }
+tbody th { width:30%; font-weight:500 }
+.badge { display:inline-block; padding:4px 8px; border-radius:5px; white-space:nowrap; background:#e5e7eb }
+.implemented { background:#d6f5e1 } .partial { background:#fff0c2 }
+.broken,.missing { background:#ffe0df } .no_op { background:#eee0ff }
+pre { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.5 }
+input,select { padding:10px; max-width:100%; margin:6px; border:1px solid #aab8cb; border-radius:6px }
+summary { cursor:pointer; font-weight:600 }
+</style></head><body>
+<header><h1>SV Studio — Development status</h1>
+<p>Feature inventory dated 2026-12-05 · 117 tracked features</p>
+<p class="notice">This is a best-effort inventory, not a licensed VCS differential. Percentages are weighted self-assessments, not certified conformance.
+<strong>Full VCS/DVE parity is not achieved.</strong></p>
+<p><strong>32.1% weighted inventory score</strong> — implemented = 1,
+partial = 0.5, broken = 0.25, missing / no-op / unverified = 0.</p>
+<nav><a href="README.md">README</a><a href="DEVELOPMENT_STATUS.md">Development handoff</a>
+<a href="docs/PROJECT_LAYOUT.md">Folder guide</a><a href="docs/INSTALL.md">Installation</a>
+<a href="docs/VCS_DVE_AUDIT.md">Compatibility audit</a></nav>
+<p><small>Generated from the feature matrix, handoff and recorded audit evidence.
+With the development watcher running, edits regenerate this file within one second.
+This page reloads every 30 seconds. Installed binary status is recorded in the handoff.</small></p>
+</header>
+<div class="cards"><div class="card"><strong>14</strong>Implemented</div><div class="card"><strong>47</strong>Partial</div><div class="card"><strong>0</strong>Broken</div><div class="card"><strong>0</strong>No-op</div><div class="card"><strong>1</strong>Unverified</div><div class="card"><strong>55</strong>Missing</div></div>
+<section><h2>Recorded audit probes</h2><p>MATCH: 28 · REJECTED: 12 · UNVERIFIED_ACCEPTANCE: 1</p>
+<p>These are saved probe results, not a new test run or a completeness percentage.
+See <a href="docs/audit/probe_results.json">source probe evidence</a> and
+<a href="docs/audit/installed_probe_results.json">installed-build evidence</a>.</p></section>
+<section><h2>Latest milestone</h2><pre>### 2026-12-05: repository organization and live HTML status
+
+- Root entry point: `STATUS.html`, generated from the authoritative feature
+  matrix, this handoff and recorded probe evidence. Includes searchable feature
+  tables, counts, weighted inventory scores, latest milestone and full handoff.
+- `scripts/update_status.py` regenerates the page and synchronizes the packaged
+  matrix. `--watch` refreshes saved metadata changes within one second; the HTML
+  reloads every 30 seconds. `--check` detects stale output and now runs in CI.
+  Feature statuses must still be updated honestly after implementation/testing.
+- Folder layout documented in `docs/PROJECT_LAYOUT.md`, linked from README and
+  HTML. Loose root VCD outputs moved to ignored `build/simulation-output/`.
+  Existing build tools, release distributions and editable-install metadata
+  retained in their appropriate locations.
+- Workflow added to AGENTS.md and Makefile (`status`, `status-watch`).
+- Verification: **79 tests passed**, including HTML escaping and stale-output
+  detection when the handoff, feature matrix or probe evidence changes.
+  `git diff --check` passed with only Windows line-ending notices.
+- Development status watcher is intended for this session (maximum 24 hours);
+  restart `python scripts/update_status.py --watch` in future sessions.
+- Source-side directive work from the preceding milestone is included in the
+  requested Git publication. Installed binaries still await rebuilding.
+- Exact next implementation task remains macro default arguments, followed by
+  token pasting/multiline calls; regenerate STATUS.html at each milestone.
+</pre></section>
+<details><summary>Full development handoff — milestones, verification and next steps</summary>
+<pre># Development status and continuation handoff
+
+Last updated: 2026-12-05.
+
+## User requirements — preserve across sessions
+
+- Build a complete Synopsys VCS-compatible simulator and proper native DVE,
+  including CLI, scripting, behavior and UI parity.
+- No HTML/browser UI substitutes, decorative features or silent no-op flags
+  counted as implementation. Existing legacy compatibility shortcuts still need
+  to be replaced.
+- Deliver an installable application, not a repository-dependent workflow.
+- Update this file as work progresses and before each handoff. The user may
+  return after approximately five hours with &quot;continue&quot;; resume from here.
+- Reference release not yet selected. Continue public manual research without
+  blocking on that choice; distinguish verified behavior from intended parity.
+
+## Current work
+
+### 2026-12-05: repository organization and live HTML status
+
+- Root entry point: `STATUS.html`, generated from the authoritative feature
+  matrix, this handoff and recorded probe evidence. Includes searchable feature
+  tables, counts, weighted inventory scores, latest milestone and full handoff.
+- `scripts/update_status.py` regenerates the page and synchronizes the packaged
+  matrix. `--watch` refreshes saved metadata changes within one second; the HTML
+  reloads every 30 seconds. `--check` detects stale output and now runs in CI.
+  Feature statuses must still be updated honestly after implementation/testing.
+- Folder layout documented in `docs/PROJECT_LAYOUT.md`, linked from README and
+  HTML. Loose root VCD outputs moved to ignored `build/simulation-output/`.
+  Existing build tools, release distributions and editable-install metadata
+  retained in their appropriate locations.
+- Workflow added to AGENTS.md and Makefile (`status`, `status-watch`).
+- Verification: **79 tests passed**, including HTML escaping and stale-output
+  detection when the handoff, feature matrix or probe evidence changes.
+  `git diff --check` passed with only Windows line-ending notices.
+- Development status watcher is intended for this session (maximum 24 hours);
+  restart `python scripts/update_status.py --watch` in future sessions.
+- Source-side directive work from the preceding milestone is included in the
+  requested Git publication. Installed binaries still await rebuilding.
+- Exact next implementation task remains macro default arguments, followed by
+  token pasting/multiline calls; regenerate STATUS.html at each milestone.
+
+### 2026-12-05 continuation: source-position-aware directive enforcement
+
+- Implemented per-emitted-line directive metadata carried through lexer tokens
+  to identifiers/ports and module timescales. Repeated includes retain distinct
+  expansion state even when original file/line locations are identical.
+- `default_nettype wire/tri/none` now controls scalar implicit nets in supported
+  continuous-assignment destinations, module connections, primitive terminals
+  and untyped ports. `none` produces source-located elaboration errors; unresolved
+  bare RHS/procedural references under `none` are also diagnosed, with routine
+  arguments and return variables recognized.
+- `resetall` restores wire and clears current timescale for subsequent modules,
+  preserving macros. Simulation selects the top module&#x27;s captured timescale
+  unless overridden on the command line. Mixed-instance timing remains missing.
+- Active includes share state; inactive/commented directives do not alter it.
+  Invalid directives and unsupported default net resolution types fail visibly.
+  Separate input files retain the existing separate preprocessing-unit behavior.
+- Preserved and used the pre-existing Parser default_nettype parameter change.
+- Updated README, audit summary, dashboard source matrix and packaged fallback.
+  Status stays partial and inventory scores stay unchanged: inline directives,
+  complete ANSI/non-ANSI port-kind rules, implicit-net generate scoping,
+  hierarchical name validation and other net resolution types remain incomplete.
+  Other ignored directives do not gain semantics merely through `resetall`.
+- Verification: **77 tests passed** (14 new frontend regressions); counter example
+  printed count=6 at time=72, 7 assertion passes, 0 failures. `git diff --check`
+  passed with only Windows line-ending notices.
+- Installed binaries have not been rebuilt; this milestone is source-side.
+  Historical probe JSON was not regenerated; new evidence is in
+  `tests/test_frontend.py`. No background work is pending.
+- Exact next task: continue step 9 with function-like macro default arguments,
+  including empty/omitted actuals and source-located invalid-call regressions;
+  then token pasting/multiline calls. Re-run the suite and counter, update both
+  dashboard matrices and this handoff. Port/generate scope conformance and
+  frozen dashboard audit execution remain follow-ups before installer rebuild.
+
+### 2026-12-05 continuation: function-like macro correctness
+
+- Fixed macro invocation offsets that discarded source following inline calls.
+- Argument scanning now handles nested parentheses/brackets/braces and quoted
+  commas/escapes; invalid/missing argument lists and arity are source-diagnosed.
+- Function-like definitions require adjacent `(`; object macros with parenthesized
+  bodies stay object-like. Formal substitution is simultaneous and preserves
+  ordinary quoted strings.
+- Dashboard source and bundled matrix notes updated; macro status remains partial
+  and the existing inventory score is unchanged. That score is an inventory
+  heuristic, not an overall VCS replication measurement.
+- Verification: 63 tests passed, including an end-to-end nested macro simulation;
+  counter example printed count=6 at time=72 with 7 assertion passes, 0 failures.
+  `git diff --check` passed (only Windows line-ending notices).
+- Next at that checkpoint (now implemented above for the supported subset):
+  source-position-aware `default_nettype`/`resetall` state and elaboration.
+- Still outstanding: macro defaults/token pasting/multiline invocations,
+  dashboard frozen audit re-run support, installed rebuild, and deeper
+  force/release conformance (variable release retention/RHS tracking/bit masks).
+  Previous force/release probe passing does not establish complete semantics.
+
+**VCS/DVE audit completed: full compatibility FAILS.** Read
+`docs/VCS_DVE_AUDIT.md` before choosing the next implementation task.
+The audit identified correctness bugs in accepted code, not just absent
+advanced features. It supersedes the earlier implication that the passing
+44-test suite established a sound simulation baseline.
+
+### Post-audit fixes and live dashboard (2026-12-04, same session)
+
+Implemented and regression-tested fixes for high-impact correctness defects
+found by the audit (source-side; installed binaries not rebuilt):
+
+- $fopen read modes no longer truncate existing files; invalid/missing opens return 0.
+- Unknown/unsupported system tasks now produce diagnostics and nonzero exit.
+- logic/reg defaults initialize to X; bit defaults to 0 and coerces X/Z to 0.
+- Integer type widths fixed (byte/shortint/int/longint = 8/16/32/64).
+- Separate declarators keep independent initializers.
+- Unbased unsized literals (&#x27;0/&#x27;1/&#x27;x/&#x27;z) fill by context width.
+- Unknown-condition ternary merges bitwise when branches agree.
+- Signed &gt;&gt;&gt; uses arithmetic shift for signed operands.
+- Scheduler/lifecycle: #0 inactive region, $strobe postponed, final runs at close,
+  $finish stops current block, NBA/event ordering corrected.
+- Task body delays suspend when called as statements; output args copied back.
+- posedge/negedge treat X/Z edges conservatively.
+- $test$plusargs prefix matching fixed.
+- Timescale multiplier applied (e.g. 10ns/1ps).
+- Assertion pass-action syntax (assert(...) stmt;, assert(...) else ...) accepted.
+- Minimal unpacked memory storage/read/write and $bits(memory) support added.
+- UCLI script handling: run [N], quit/exit/finish, dumpfile/dumpvars subset;
+  invalid commands and native VPD/FSDB/FST dump requests are diagnosed.
+- Non-yielding-process statement-limit guard added (prevents forever-zero-time hangs).
+- force/release implemented for variables, nets and bit/part selects; forced value
+  overrides drivers until release (first newly added missing feature).
+- Basic gate primitives (and/nand/or/nor/xor/xnor/not/buf) lowered to continuous
+  assigns; constant continuous assigns no longer loop forever (second new feature).
+
+Live native feature dashboard added:
+- svstudio dashboard opens a Tk window (no browser/HTML).
+- Inventory: docs/audit/feature_matrix.json (117 features in 5 areas).
+- Weighted score: implemented 1.0, partial 0.5, broken 0.25, missing/no-op/unverified 0.
+- Current self-assessment: **32.1% overall**; Compiler/HDL 30.7%, Runtime 75.0%,
+  Verification 7.7%, CLI 57.1%, DVE GUI 17.6%. This is not certified conformance.
+- Refresh re-reads evidence; &quot;Re-run audit&quot; reruns bounded probes in background;
+  Export CSV writes the full matrix. Packaged fallback copies live in
+  svstudio/resources and are included in wheel and Windows build.
+
+Current targeted probe status after fixes: **28 MATCH, 12 REJECTED, 1 UNVERIFIED_ACCEPTANCE, 0 MISMATCH, 0 TIMEOUT**.
+Remaining REJECTED items are missing major subsystems (packages/imports, interfaces,
+classes/randomization, structs/enums, dynamic arrays/queues, fork/join/process control,
+covergroups/coverage DB/CLI, full SVA/disable iff, switch primitives/UDP, coverage/library/Xprop
+CLI flags, DVE sessions, etc.). Full VCS/DVE parity is still not achieved.
+
+Productization of the native desktop/CLI application on Windows is complete for
+this milestone. **The standalone application is built, verified and installed
+at `C:\Users\najam\AppData\Local\Programs\SVStudio`.**
+
+Open a new PowerShell window and run `svstudio demo -gui=dve`, or launch
+**SV Studio** from the Start Menu. Python and a source checkout are not required.
+
+### Implemented
+
+- Python event-driven simulator, four-state values, partial SystemVerilog,
+  elaboration, basic assertions and VCD output.
+- Resumable `Kernel.advance(until_fs, budget)` preserving pending events/NBA work.
+- Native Tk desktop debugger: run/pause/time-step/restart, hierarchy, signal
+  inspection, source listing, live waveforms and a small command console.
+- Native VCD post-processing: selection, zoom, cursor; VCD reader preserves
+  scopes, aliases, timescale and raw time ticks.
+- CLI `-gui=dve` uses native desktop; legacy `gui.py` exporter is not on that path.
+- Installed resource commands: `svstudio demo`, `svstudio examples &lt;directory&gt;`,
+  `svstudio doctor [--desktop]`, `svstudio desktop`.
+- Desktop welcome window opens design sources, VCD files or packaged counter demo.
+- Wheel packages example sources and desktop/CLI entry points.
+- PyInstaller distribution bundles Python/Tk with separate console and windowed
+  executables. Frozen `vcs` generates `.cmd` launchers using the installed runtime.
+- Inno Setup per-user installer: native wizard, PATH, Start Menu, Installed Apps,
+  standard uninstaller. ZIP is the portable distribution.
+- Release workflow builds and checks wheel, portable application and installer.
+
+### Verification completed
+
+- Compatibility audit: 41 targeted probes run against both source and installed
+  runtime, with identical results: **1 match, 22 mismatches, 16 rejected
+  features/commands, 1 timeout, 1 accepted-but-unverified tool switch**.
+- Full available O-2018.09-SP2 help transcript inventoried: 278 option headings
+  (130 unsupported, 121 treated only as user plusargs, 13 ignored, 13 partial,
+  1 conflicting meaning). These are static classifications, not semantic tests.
+- Probe evidence: `docs/audit/probe_results.json` and
+  `docs/audit/installed_probe_results.json`; option inventory:
+  `docs/audit/command_catalog.csv`.
+- Critical newly reproduced defects include `$fopen(...,&quot;r&quot;)` truncating its
+  input, silent unknown system tasks, wrong type widths/defaults, task delays
+  ignored, incorrect scheduler/lifecycle behavior and an uninterruptible
+  non-yielding process. The file-open probe used disposable temporary data.
+- The 44 existing tests were rerun during this audit and still pass despite
+  these failures. Do not equate that result with compatibility.
+- Audit-only changes: no simulator fixes or rebuilt installed binaries.
+
+- 44 unit/integration tests passed on Windows, including real Tk debugger
+  stepping/restart and packaged-example/export tests.
+- Counter example: `count=6 at time=72`, 7 assertions passed, 0 failed.
+- Wheel, source archive, PyInstaller bundle and native Inno Setup installer built.
+- Native installer lifecycle passed: actual install, PATH registration,
+  Start Menu shortcut, windowed executable startup, counter demo and uninstall.
+- Wheel installed successfully in a clean external virtual environment;
+  both `demo` and `doctor --desktop` passed outside the checkout.
+- Portable standalone application copied to a temporary path with spaces,
+  with Python removed from PATH: runtime/Tk checks, example export,
+  `vcs.cmd` compilation, generated simulator execution and CLI help all passed.
+- Normal per-user installation completed. `Get-Command` resolves `svstudio`,
+  `vcs`, `simv`, and `dve` to the installed application directory.
+- Installed `svstudio doctor --desktop` and `svstudio demo` passed from outside
+  the repository using the registered PATH.
+- `git diff --check` passed (only normal Windows line-ending notices).
+
+### Verification commands for future changes
+
+1. Standalone smoke test (passed; Windows environment-variable case handling
+   in the harness was fixed). It copies the application outside the checkout,
+   removes Python from PATH, checks Tk/resources, exports a project, compiles it
+   and runs its generated launcher:
+
+   ```powershell
+   &amp; &quot;C:\Users\najam\AppData\Local\Programs\Python\Python312\python.exe&quot; scripts\verify_distribution.py dist\SVStudio-0.1.0-windows-x64\SVStudio
+   ```
+
+2. Native installer lifecycle (passed). Reproduction command
+   **requires an account without SV Studio installed**; the current user now
+   has the real application installed. Do not uninstall the user&#x27;s product
+   merely to rerun this check. Run in CI/a clean account instead:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify_installer.ps1 -Installer G:\Git\sv_studio\dist\SVStudio-0.1.0-windows-x64-setup.exe -TestRoot C:\Users\najam\AppData\Local\Temp\opencode
+   ```
+
+   This checks install, PATH, shortcut, actual windowed executable launch, demo
+   and uninstall; it removes its test installation afterward.
+
+3. Installed wheel verification environment:
+   `C:\Users\najam\AppData\Local\Temp\opencode\svstudio-wheel-check`.
+   Wheel verification passed using `-m svstudio demo`
+   and `-m svstudio doctor --desktop` from outside the checkout.
+4. Rebuild and upgrade the installed application after future runtime changes.
+   Source edits alone do not change the installed binaries.
+
+The original 44-test suite and distribution checks pass, but the compatibility
+audit has many unresolved failures. Fix the audit findings with meaningful
+regressions. Repeat the affected checks after changes.
+
+Audit reproduction:
+
+```powershell
+python scripts/audit_compatibility.py --strict
+python scripts/audit_compatibility.py --executable &quot;$env:LOCALAPPDATA\Programs\SVStudio\svstudio.exe&quot; --output docs/audit/installed_probe_results.json --strict
+```
+
+`--strict` returns nonzero for any non-matching probe. Without it the script
+writes an audit report and exits zero even when incompatibilities are found.
+
+## Built artifacts (ignored by Git)
+
+- `dist/SVStudio-0.1.0-windows-x64-setup.exe` — native Windows installer.
+- `dist/SVStudio-0.1.0-windows-x64.zip` — portable application.
+- `dist/SVStudio-0.1.0-windows-x64/SVStudio/` — staged application.
+- `dist/sv_studio-0.1.0-py3-none-any.whl` — Python wheel.
+- `dist/sv_studio-0.1.0.tar.gz` — source distribution.
+
+The installed product is confirmed in the normal per-user installation location.
+Current release ZIP SHA256:
+`AD47A1667B0E931C05662BD395FA3CFABD620AF9752A839CF96E856C34988FEA`.
+Regenerate hashes after rebuilding; they are not permanent identifiers.
+
+## Build and environment
+
+- Repository: `G:\Git\sv_studio`; PowerShell on Windows.
+- Python: `C:\Users\najam\AppData\Local\Programs\Python\Python312\python.exe`.
+- Build environment: `build/packaging-env`.
+- Inno Setup 6.7.4 compiler installed as a build tool at
+  `G:\Git\sv_studio\build\inno-setup\ISCC.exe`.
+- Inno installer was downloaded from the official GitHub release and its
+  Authenticode signature validated before installation.
+- Local PowerShell execution policy requires `-ExecutionPolicy Bypass` for
+  these build/test scripts; no global policy change is needed.
+- Rebuild:
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Python &quot;C:\Users\najam\AppData\Local\Programs\Python\Python312\python.exe&quot; -InnoCompiler &quot;G:\Git\sv_studio\build\inno-setup\ISCC.exe&quot;
+  ```
+
+- No background jobs are pending at this checkpoint.
+- Optional full VCS PDF download stalled and was stopped. The audit uses the
+  accessible full help transcript, indexed manual excerpts and public product
+  references; full manuals and a licensed reference run remain outstanding.
+- Changes are uncommitted. Preserve existing work; do not reset/clean the repo.
+- Release binaries are ignored by Git. Preserve/rebuild `dist` when handing
+  an installer to the user; the repository contains the build recipes.
+
+## Major remaining product gaps
+
+- Full DVE visual/interaction parity, source breakpoints/stepping, driver tracing,
+  session persistence and scalable waveform rendering.
+- Full UCLI/Tcl interpreter and real force/release behavior.
+- Native compiled design executables: snapshots still retain source paths and
+  re-elaborate. Packaging the runtime is not native compilation of designs.
+- Native VPD/FSDB/FST databases.
+- Full IEEE language/scheduling conformance, interfaces/classes/UVM,
+  constrained randomization, advanced SVA, coverage, SDF/timing, DPI/PLI/VPI,
+  low-power and performance/multicore capabilities.
+- Detailed, versioned requirements extraction from full VCS/DVE manuals.
+
+See `docs/VCS_PARITY.md` for research sources and baseline requirements,
+`docs/INSTALL.md` for installation, and `AGENTS.md` for development direction.
+
+## Exact next development steps
+
+Steps 1-6 below were completed in the post-audit fix session; keep them for
+traceability. Continue from step 7 for new feature work.
+
+1. DONE: `$fopen` read mode no longer truncates input; read/write/append regressions.
+2. DONE: unsupported system tasks diagnosed; runtime errors set exit status.
+3. DONE: type widths/defaults/coercion and declarator/memory basics.
+4. DONE: scheduling/lifecycle/task suspension/timescales and bounded execution.
+5. PARTIAL: shared debugger commands remain; force/release now implemented.
+6. DONE: audit matrix and live dashboard created; installed binaries not rebuilt.
+
+Next missing features, one at a time (update the dashboard matrix after each):
+
+7. DONE: force/release for variables, nets and selects.
+8. DONE: basic gate primitives (and/nand/or/nor/xor/xnor/not/buf).
+9. Parameterized/function-like macros and `default_nettype/`resetall directives
+   (PARTIAL: macro argument correctness and wire/tri/none/resetall enforcement
+   tested; next implement macro default arguments, then token pasting/multiline
+   calls; full directive/port/generate semantics remain incomplete).
+10. `enum` and packed `struct` declarations with typedef (AST + elaboration tests).
+11. Queues/dynamic arrays with size, push_back, pop_front and indexing.
+12. Coverage counters with `-cm` instrumentation and a minimal coverage DB/URG.
+13. DVE source breakpoints and shared debugger command layer, then session save/load.
+14. Rebuild/upgrade the installed Windows binaries after the relevant checks pass.
+
+Keep updating this handoff and the dashboard matrix at each milestone. Do not
+erase failed audit evidence without recording which change and regression resolves it.
+
+Keep updating this handoff at each milestone. Do not erase failed audit evidence
+without recording which implementation change and regression resolves it.
+</pre></details>
+<section><label>Search features <input id="search" type="search" placeholder="Name or evidence"></label>
+<label>Status <select id="status"><option value="">All statuses</option>
+<option value="implemented">Implemented</option><option value="partial">Partial</option><option value="broken">Broken</option><option value="no_op">No-op</option><option value="unverified">Unverified</option><option value="missing">Missing</option>
+</select></label></section>
+<section><h2>Compiler / HDL language <small>30.7% weighted inventory score</small></h2><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / limitations</th></tr></thead><tbody><tr data-status="partial"><th scope="row">Lexer, source locations, syntax diagnostics</th><td><span class="badge partial">Partial</span></td><td>Basic SV subset; unsupported syntax can produce recursion errors instead of clean diagnostics.</td></tr><tr data-status="partial"><th scope="row">Preprocessor macros / `define / `undef</th><td><span class="badge partial">Partial</span></td><td>Object/function-like macros; nested delimiters and quoted arguments, trailing source, simultaneous substitution and malformed-call diagnostics regression-tested. Defaults, token pasting and multiline calls remain incomplete.</td></tr><tr data-status="partial"><th scope="row">Includes and conditional compilation</th><td><span class="badge partial">Partial</span></td><td>Source-position-aware default_nettype wire/tri/none and resetall nettype/timescale reset; include/conditional state and elaboration diagnostics regression-tested. Other default net types are diagnosed as unsupported. Inline directives, full port/generate scope rules, mixed-instance timing and `line remain incomplete; each source file is a separate preprocessing unit.</td></tr><tr data-status="partial"><th scope="row">Filelists (-f/-F, nested)</th><td><span class="badge partial">Partial</span></td><td>Simple whole-line tokenization; VCS token semantics differ.</td></tr><tr data-status="partial"><th scope="row">Modules, ports, parameters, hierarchy</th><td><span class="badge partial">Partial</span></td><td>Counter regression passes; config/library binding absent.</td></tr><tr data-status="partial"><th scope="row">Generate for/if constructs</th><td><span class="badge partial">Partial</span></td><td>Basic generate-for creates scoped signals.</td></tr><tr data-status="partial"><th scope="row">Multiple roots / top selection</th><td><span class="badge partial">Partial</span></td><td>Selects first uninstantiated candidate; warnings only.</td></tr><tr data-status="missing"><th scope="row">Library resolution (-y/-v/+libext)</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe.</td></tr><tr data-status="missing"><th scope="row">Native compiled executable / object generation</th><td><span class="badge missing">Missing</span></td><td>JSON snapshot + Python/frozen launchers only.</td></tr><tr data-status="missing"><th scope="row">Incremental / partition / distributed compile</th><td><span class="badge missing">Missing</span></td><td>-Mupdate ignored; no native build cache.</td></tr><tr data-status="implemented"><th scope="row">Four-state values and initialization</th><td><span class="badge implemented">Implemented</span></td><td>logic/reg default X, bit coerces X/Z to 0 (audit fixed).</td></tr><tr data-status="implemented"><th scope="row">Built-in integer type widths</th><td><span class="badge implemented">Implemented</span></td><td>byte/shortint/int/longint = 8/16/32/64 (audit fixed).</td></tr><tr data-status="partial"><th scope="row">Real / shortreal / realtime</th><td><span class="badge partial">Partial</span></td><td>Stored as vectors; real arithmetic is incomplete.</td></tr><tr data-status="partial"><th scope="row">Signedness and expression sizing</th><td><span class="badge partial">Partial</span></td><td>Signed shifts fixed; context sizing not fully LRM compliant.</td></tr><tr data-status="partial"><th scope="row">Packed vectors and bit/part selects</th><td><span class="badge partial">Partial</span></td><td>Basic selection works; corner cases remain.</td></tr><tr data-status="partial"><th scope="row">Static unpacked arrays / memories</th><td><span class="badge partial">Partial</span></td><td>Minimal storage/read/write and $bits (audit added); no MDAArray/multi-dim.</td></tr><tr data-status="missing"><th scope="row">Dynamic arrays, queues, associative arrays</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe.</td></tr><tr data-status="missing"><th scope="row">Structs, unions, enums, typedef</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe.</td></tr><tr data-status="partial"><th scope="row">Strings and string methods</th><td><span class="badge partial">Partial</span></td><td>Literals become byte vectors; no string type methods.</td></tr><tr data-status="missing"><th scope="row">Packages, imports, compilation units</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe.</td></tr><tr data-status="missing"><th scope="row">Interfaces, modports, virtual interfaces</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe.</td></tr><tr data-status="missing"><th scope="row">Classes, inheritance, polymorphism</th><td><span class="badge missing">Missing</span></td><td>No object model.</td></tr><tr data-status="missing"><th scope="row">Constrained randomization / randomize()</th><td><span class="badge missing">Missing</span></td><td>No constraint solver; $random is not constrained randomization.</td></tr><tr data-status="missing"><th scope="row">UVM libraries and methodology</th><td><span class="badge missing">Missing</span></td><td>Class/interface/package prerequisites absent.</td></tr><tr data-status="partial"><th scope="row">Tasks and functions</th><td><span class="badge partial">Partial</span></td><td>Basic routines; task delays/outputs fixed; automatic/static/ref incomplete.</td></tr><tr data-status="partial"><th scope="row">Procedural blocks, if/case/loops</th><td><span class="badge partial">Partial</span></td><td>Core subset works; unique/priority semantics absent.</td></tr><tr data-status="missing"><th scope="row">Fork/join, join_any, join_none</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe; no process groups.</td></tr><tr data-status="missing"><th scope="row">Named events, mailboxes, semaphores</th><td><span class="badge missing">Missing</span></td><td>No runtime models.</td></tr><tr data-status="partial"><th scope="row">Initial / always / always_comb / always_ff / final</th><td><span class="badge partial">Partial</span></td><td>final ordering/finish lifecycle fixed; driver rules incomplete.</td></tr><tr data-status="partial"><th scope="row">Blocking / nonblocking assignment scheduling</th><td><span class="badge partial">Partial</span></td><td>Basic NBA passes; full IEEE regions incomplete.</td></tr><tr data-status="missing"><th scope="row">Full IEEE scheduling regions / clocking blocks / programs</th><td><span class="badge missing">Missing</span></td><td>Active/inactive/NBA/postponed/time queues only.</td></tr><tr data-status="partial"><th scope="row">Edge events and event expressions</th><td><span class="badge partial">Partial</span></td><td>X/Z edge handling fixed; complex event expressions absent.</td></tr><tr data-status="partial"><th scope="row">Time units / precision / mixed timescales</th><td><span class="badge partial">Partial</span></td><td>Unit multiplier fixed; per-scope precision absent.</td></tr><tr data-status="partial"><th scope="row">Gate / switch primitives and UDPs</th><td><span class="badge partial">Partial</span></td><td>Basic and/nand/or/nor/xor/xnor/not/buf gates lowered to continuous assigns (added this session); switches/UDP absent.</td></tr><tr data-status="partial"><th scope="row">Net strengths and resolution varieties</th><td><span class="badge partial">Partial</span></td><td>Basic 4-state resolve only.</td></tr><tr data-status="missing"><th scope="row">Specify / timing checks / SDF / pulse control</th><td><span class="badge missing">Missing</span></td><td>No implementation.</td></tr><tr data-status="partial"><th scope="row">Force / release / deassign</th><td><span class="badge partial">Partial</span></td><td>force/release on variables, nets and selects implemented this session; deassign and persistent debugger controls absent.</td></tr><tr data-status="partial"><th scope="row">System tasks and file I/O</th><td><span class="badge partial">Partial</span></td><td>Common display/file tasks; read-mode fixed; many tasks unsupported.</td></tr><tr data-status="missing"><th scope="row">Memory load tasks ($readmemh/$readmemb)</th><td><span class="badge missing">Missing</span></td><td>Diagnosed as unsupported (no silent success).</td></tr><tr data-status="partial"><th scope="row">Plusarg querying and seeding</th><td><span class="badge partial">Partial</span></td><td>Prefix matching fixed; VCS seed switch not implemented.</td></tr><tr data-status="missing"><th scope="row">Save / restore / checkpoint / reseed</th><td><span class="badge missing">Missing</span></td><td>Restart re-elaborates.</td></tr><tr data-status="missing"><th scope="row">PLI / ACC / VPI / DPI / DirectC</th><td><span class="badge missing">Missing</span></td><td>No native ABI; -P conflicts with parameter assignment.</td></tr><tr data-status="missing"><th scope="row">VHDL / mixed HDL / SystemC / AMS</th><td><span class="badge missing">Missing</span></td><td>File suffix acceptance is not language support.</td></tr><tr data-status="missing"><th scope="row">Encrypted / protected IP</th><td><span class="badge missing">Missing</span></td><td>No protection implementation.</td></tr></tbody></table></div></section><section><h2>Simulation runtime / semantics <small>75.0% weighted inventory score</small></h2><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / limitations</th></tr></thead><tbody><tr data-status="partial"><th scope="row">Delta-cycle kernel and time wheel</th><td><span class="badge partial">Partial</span></td><td>Event-driven kernel with budget/time limits.</td></tr><tr data-status="partial"><th scope="row">NBA and inactive/postponed regions</th><td><span class="badge partial">Partial</span></td><td>#0/strobe/final/finish ordering fixed; not full IEEE.</td></tr><tr data-status="partial"><th scope="row">Process suspension and resumability</th><td><span class="badge partial">Partial</span></td><td>Task delays suspend; debugger pause/resume works.</td></tr><tr data-status="implemented"><th scope="row">Non-yielding process protection</th><td><span class="badge implemented">Implemented</span></td><td>Statement-limit guard added (audit fixed).</td></tr><tr data-status="implemented"><th scope="row">Timescale multiplier</th><td><span class="badge implemented">Implemented</span></td><td>10ns/1ps now scales delays (audit fixed).</td></tr><tr data-status="implemented"><th scope="row">Edge detection (X/Z transitions)</th><td><span class="badge implemented">Implemented</span></td><td>X-&gt;1 and X-&gt;0 edges handled (audit fixed).</td></tr><tr data-status="implemented"><th scope="row">Unknown-ternary and signed-shift semantics</th><td><span class="badge implemented">Implemented</span></td><td>Bitwise merge and arithmetic shift (audit fixed).</td></tr><tr data-status="implemented"><th scope="row">Unsupported task/construct diagnostics</th><td><span class="badge implemented">Implemented</span></td><td>Unknown system tasks now error; invalid UCLI diagnosed.</td></tr><tr data-status="implemented"><th scope="row">Read-only file safety</th><td><span class="badge implemented">Implemented</span></td><td>$fopen(&quot;r&quot;) no longer truncates inputs (audit fixed).</td></tr><tr data-status="partial"><th scope="row">Assertion statistics and exit status</th><td><span class="badge partial">Partial</span></td><td>Stats/-assert-exit work; generic runtime errors partially propagated.</td></tr><tr data-status="partial"><th scope="row">Waveform VCD writer</th><td><span class="badge partial">Partial</span></td><td>Flattens hierarchy and emits fixed 1ps timescale.</td></tr><tr data-status="partial"><th scope="row">VCD reader (hierarchy, aliases, ticks)</th><td><span class="badge partial">Partial</span></td><td>Used by native post-process viewer.</td></tr></tbody></table></div></section><section><h2>Verification / advanced simulation <small>7.7% weighted inventory score</small></h2><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / limitations</th></tr></thead><tbody><tr data-status="partial"><th scope="row">Immediate assertions</th><td><span class="badge partial">Partial</span></td><td>Simple expressions + pass/else actions (audit fixed).</td></tr><tr data-status="partial"><th scope="row">Concurrent SVA (sequences/properties)</th><td><span class="badge partial">Partial</span></td><td>|-&gt;, |=&gt;, ##N minimal; one pending attempt only.</td></tr><tr data-status="missing"><th scope="row">SVA sampled value functions / disable iff</th><td><span class="badge missing">Missing</span></td><td>disable iff rejected by audit probe.</td></tr><tr data-status="missing"><th scope="row">Code coverage (line/cond/branch/toggle/FSM)</th><td><span class="badge missing">Missing</span></td><td>-cm rejected; no instrumentation/DB.</td></tr><tr data-status="missing"><th scope="row">Functional coverage (covergroups/bins/crosses)</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe.</td></tr><tr data-status="missing"><th scope="row">Coverage merge / URG / planning / closure</th><td><span class="badge missing">Missing</span></td><td>No coverage DB or utilities.</td></tr><tr data-status="missing"><th scope="row">Xprop / race elimination modes</th><td><span class="badge missing">Missing</span></td><td>-xprop rejected.</td></tr><tr data-status="missing"><th scope="row">UPF / native low-power simulation</th><td><span class="badge missing">Missing</span></td><td>No power intent runtime.</td></tr><tr data-status="missing"><th scope="row">Multicore / HyperSim-equivalent execution</th><td><span class="badge missing">Missing</span></td><td>Single Python event loop.</td></tr><tr data-status="missing"><th scope="row">Save/restore / DPO / ICO optimizations</th><td><span class="badge missing">Missing</span></td><td>No optimization subsystem.</td></tr><tr data-status="missing"><th scope="row">SDC-aware simulation</th><td><span class="badge missing">Missing</span></td><td>No SDC model.</td></tr><tr data-status="missing"><th scope="row">Vendor integrations (Verdi/VIP/Formal/ZeBu)</th><td><span class="badge missing">Missing</span></td><td>No interoperability APIs.</td></tr><tr data-status="unverified"><th scope="row">Commercial-scale performance/capacity</th><td><span class="badge unverified">Unverified</span></td><td>No comparable designs or benchmarks.</td></tr></tbody></table></div></section><section><h2>CLI / tooling <small>57.1% weighted inventory score</small></h2><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / limitations</th></tr></thead><tbody><tr data-status="implemented"><th scope="row">vcs / simv / svstudio / dve entry points</th><td><span class="badge implemented">Implemented</span></td><td>Installed PATH commands work.</td></tr><tr data-status="partial"><th scope="row">Compile snapshot and launcher</th><td><span class="badge partial">Partial</span></td><td>JSON source/options snapshot, not native binary.</td></tr><tr data-status="partial"><th scope="row">Runtime overrides (vcd/seed/max_time/plusargs)</th><td><span class="badge partial">Partial</span></td><td>Basic overrides work.</td></tr><tr data-status="partial"><th scope="row">Minimal UCLI subset (run/quit/dumpfile/dumpvars)</th><td><span class="badge partial">Partial</span></td><td>Audit added strict parsing; no full Tcl.</td></tr><tr data-status="implemented"><th scope="row">Unknown UCLI command diagnostics</th><td><span class="badge implemented">Implemented</span></td><td>Audit fixed.</td></tr><tr data-status="implemented"><th scope="row">Native VPD/FSDB/FST rejection</th><td><span class="badge implemented">Implemented</span></td><td>Clear diagnostic instead of fake VCD (audit fixed).</td></tr><tr data-status="partial"><th scope="row">VCS command option coverage (278 headings)</th><td><span class="badge partial">Partial</span></td><td>13 partial, 13 ignored, 121 plusarg-only, 130 unsupported, 1 conflicting.</td></tr><tr data-status="missing"><th scope="row">Coverage / library / Xprop CLI flags</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probes.</td></tr><tr data-status="missing"><th scope="row">DVE session (-session) loading</th><td><span class="badge missing">Missing</span></td><td>Rejected by audit probe.</td></tr><tr data-status="missing"><th scope="row">Utilities (urg, vcd2vpd, vpd2vcd, vlogan)</th><td><span class="badge missing">Missing</span></td><td>No entry points.</td></tr><tr data-status="missing"><th scope="row">Environment variable compatibility</th><td><span class="badge missing">Missing</span></td><td>VCS_HOME/VCS_LOG/SNPS_SIM_DEFAULT_GUI etc. not handled.</td></tr><tr data-status="implemented"><th scope="row">Help / version / doctor / examples / demo</th><td><span class="badge implemented">Implemented</span></td><td>Productized CLI workflows.</td></tr><tr data-status="implemented"><th scope="row">Installed Windows product (PATH/Start Menu/uninstall)</th><td><span class="badge implemented">Implemented</span></td><td>Verified standalone installer.</td></tr><tr data-status="implemented"><th scope="row">CI release workflow</th><td><span class="badge implemented">Implemented</span></td><td>GitHub Actions build recipe present.</td></tr></tbody></table></div></section><section><h2>DVE GUI / debug <small>17.6% weighted inventory score</small></h2><div class="table-wrap"><table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / limitations</th></tr></thead><tbody><tr data-status="partial"><th scope="row">Native application launch</th><td><span class="badge partial">Partial</span></td><td>Tk windows + packaged runtime, not DVE UI parity.</td></tr><tr data-status="missing"><th scope="row">DVE menu/toolbar/keybinding/layout parity</th><td><span class="badge missing">Missing</span></td><td>Custom small toolbar and split panes.</td></tr><tr data-status="missing"><th scope="row">Docking / linked views / persisted preferences</th><td><span class="badge missing">Missing</span></td><td>Fixed layout.</td></tr><tr data-status="partial"><th scope="row">Interactive run/pause/time-step/restart</th><td><span class="badge partial">Partial</span></td><td>Works; non-yielding processes now guarded.</td></tr><tr data-status="partial"><th scope="row">Absolute/relative time controls with units</th><td><span class="badge partial">Partial</span></td><td>Integer design-unit stepping only.</td></tr><tr data-status="missing"><th scope="row">Source-level step/next/finish/call stack</th><td><span class="badge missing">Missing</span></td><td>No execution location tracker.</td></tr><tr data-status="missing"><th scope="row">Line/signal/time/task/assertion breakpoints</th><td><span class="badge missing">Missing</span></td><td>No breakpoint model.</td></tr><tr data-status="partial"><th scope="row">Hierarchy browser and object list</th><td><span class="badge partial">Partial</span></td><td>Basic tree + binary values.</td></tr><tr data-status="partial"><th scope="row">Source view with active-line highlighting</th><td><span class="badge partial">Partial</span></td><td>Lists loaded files; no execution highlight.</td></tr><tr data-status="partial"><th scope="row">Interactive expression evaluation / watch</th><td><span class="badge partial">Partial</span></td><td>get &lt;signal&gt; only.</td></tr><tr data-status="missing"><th scope="row">Deposit / force / release controls</th><td><span class="badge missing">Missing</span></td><td>Console has no deposit/force commands.</td></tr><tr data-status="missing"><th scope="row">DVE Tcl command language / session scripts</th><td><span class="badge missing">Missing</span></td><td>str.split dispatcher only.</td></tr><tr data-status="missing"><th scope="row">Save/load sessions, layouts, signal groups</th><td><span class="badge missing">Missing</span></td><td>No persistence.</td></tr><tr data-status="partial"><th scope="row">Live waveform drawing</th><td><span class="badge partial">Partial</span></td><td>Canvas segments from signal history.</td></tr><tr data-status="partial"><th scope="row">Post-process VCD zoom/scroll/cursor</th><td><span class="badge partial">Partial</span></td><td>Single cursor; basic zoom.</td></tr><tr data-status="missing"><th scope="row">Multiple markers / deltas / search</th><td><span class="badge missing">Missing</span></td><td>No measurement system.</td></tr><tr data-status="missing"><th scope="row">Radix / signed / enum / analog display</th><td><span class="badge missing">Missing</span></td><td>Binary-oriented drawing.</td></tr><tr data-status="partial"><th scope="row">X/Z rendering and delta/glitch views</th><td><span class="badge partial">Partial</span></td><td>Z drawn low; same-tick history collapsed.</td></tr><tr data-status="missing"><th scope="row">Bus expansion / virtual signals / expressions</th><td><span class="badge missing">Missing</span></td><td>No waveform expression model.</td></tr><tr data-status="missing"><th scope="row">Waveform grouping / reordering / save lists</th><td><span class="badge missing">Missing</span></td><td>Selection/add only.</td></tr><tr data-status="missing"><th scope="row">Waveform comparison / difference reports</th><td><span class="badge missing">Missing</span></td><td>No compare engine.</td></tr><tr data-status="missing"><th scope="row">VPD native read/write / live tracking</th><td><span class="badge missing">Missing</span></td><td>Not implemented.</td></tr><tr data-status="missing"><th scope="row">FSDB / FST interoperability</th><td><span class="badge missing">Missing</span></td><td>Explicitly rejected.</td></tr><tr data-status="partial"><th scope="row">Full VCD hierarchy round trip</th><td><span class="badge partial">Partial</span></td><td>Writer flattens scope and fixes timescale.</td></tr><tr data-status="missing"><th scope="row">Scalable trace loading / indexing</th><td><span class="badge missing">Missing</span></td><td>Loads whole file; draws all segments.</td></tr><tr data-status="missing"><th scope="row">List / value history window</th><td><span class="badge missing">Missing</span></td><td>No equivalent.</td></tr><tr data-status="missing"><th scope="row">Memory / MDA window and editor</th><td><span class="badge missing">Missing</span></td><td>No memory view.</td></tr><tr data-status="missing"><th scope="row">Design / path schematics, fanin/fanout</th><td><span class="badge missing">Missing</span></td><td>No connectivity renderer.</td></tr><tr data-status="missing"><th scope="row">Drivers / loads and X-cause tracing</th><td><span class="badge missing">Missing</span></td><td>No tracing engine.</td></tr><tr data-status="missing"><th scope="row">Assertion browser / attempt trace</th><td><span class="badge missing">Missing</span></td><td>Text messages only.</td></tr><tr data-status="missing"><th scope="row">Testbench object / thread debugging</th><td><span class="badge missing">Missing</span></td><td>No class/process inspector.</td></tr><tr data-status="missing"><th scope="row">Multiple design/database comparisons</th><td><span class="badge missing">Missing</span></td><td>One design per window.</td></tr><tr data-status="partial"><th scope="row">Integrated edit / build / project workflow</th><td><span class="badge partial">Partial</span></td><td>Welcome opens files; no integrated project model.</td></tr><tr data-status="partial"><th scope="row">Help / documentation integration</th><td><span class="badge partial">Partial</span></td><td>CLI help + external Markdown.</td></tr></tbody></table></div></section>
+<script>
+function filter() {
+ const query = document.querySelector('#search').value.toLowerCase();
+ const status = document.querySelector('#status').value;
+ document.querySelectorAll('tbody tr').forEach(row => {
+   row.hidden = !row.textContent.toLowerCase().includes(query) ||
+     (status !== '' && row.dataset.status !== status);
+ });
+}
+document.querySelector('#search').addEventListener('input', filter);
+document.querySelector('#status').addEventListener('change', filter);
+</script></body></html>

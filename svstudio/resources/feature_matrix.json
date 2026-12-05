@@ -1,6 +1,6 @@
 {
   "meta": {
-    "date": "2026-12-04",
+    "date": "2026-12-05",
     "purpose": "Curated VCS/DVE feature inventory used by the live dashboard. Statuses reflect source-side implementation after post-audit fixes.",
     "scoring": {
       "implemented": 1.0,
@@ -29,7 +29,7 @@
         {
           "name": "Includes and conditional compilation",
           "status": "partial",
-          "note": "`include/`ifdef work; default_nettype/resetall/line are partial."
+          "note": "Source-position-aware default_nettype wire/tri/none and resetall nettype/timescale reset; include/conditional state and elaboration diagnostics regression-tested. Other default net types are diagnosed as unsupported. Inline directives, full port/generate scope rules, mixed-instance timing and `line remain incomplete; each source file is a separate preprocessing unit."
         },
         {
           "name": "Filelists (-f/-F, nested)",

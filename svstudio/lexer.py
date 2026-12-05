@@ -58,6 +58,8 @@ class Token:
     text: str
     loc: SourceLocation
     value: object = None
+    default_nettype: str | None = None
+    timescale: tuple[int, str, int, str] | None = None
 
     def is_(self, text: str) -> bool:
         return self.text == text
@@ -75,11 +77,15 @@ class Lexer:
         filename: str,
         diag: DiagnosticBag | None = None,
         line_map: Sequence[tuple[str, int]] | None = None,
+        nettypes: Sequence[str] | None = None,
+        timescale_map: Sequence[tuple[int, str, int, str] | None] | None = None,
     ):
         self.text = text
         self.filename = filename
         self.diag = diag if diag is not None else DiagnosticBag()
         self.line_map = line_map
+        self.nettypes = nettypes
+        self.timescale_map = timescale_map
         self.pos = 0
         self.line = 1
         self.column = 1
@@ -108,7 +114,9 @@ class Lexer:
         return self.text[idx] if idx < len(self.text) else ""
 
     def emit(self, kind: str, text: str, value: object = None, start: SourceLocation | None = None) -> None:
-        self.tokens.append(Token(kind, text, start or self.location(), value))
+        nettype = self.nettypes[self.line - 1] if self.nettypes and self.line <= len(self.nettypes) else None
+        timescale = self.timescale_map[self.line - 1] if self.timescale_map and self.line <= len(self.timescale_map) else None
+        self.tokens.append(Token(kind, text, start or self.location(), value, nettype, timescale))
 
     # ------------------------------------------------------------------ #
     def tokenize(self) -> list[Token]:

@@ -51,9 +51,11 @@ class ParsedPorts:
 
 
 class Parser:
-    def __init__(self, tokens: list[Token], diag: DiagnosticBag | None = None):
+    def __init__(self, tokens: list[Token], diag: DiagnosticBag | None = None,
+                 default_nettype: str = "wire"):
         self.tokens = tokens
         self.diag = diag if diag is not None else DiagnosticBag()
+        self.default_nettype = default_nettype
         self.pos = 0
 
     # ------------------------------------------------------------------ #
@@ -165,7 +167,8 @@ class Parser:
             if self.pos == before:
                 self.advance()
         self.expect("endmodule")
-        return A.ModuleDef(name=name, params=params, ports=ports, items=items, loc=start.loc)
+        return A.ModuleDef(name=name, params=params, ports=ports, items=items, loc=start.loc,
+                           timescale=start.timescale)
 
     def parse_parameter_port_list(self) -> list[A.ParamDecl]:
         self.expect("(")
@@ -209,11 +212,13 @@ class Parser:
                 value = self.parse_expression() if not self.at(")") else None
                 self.expect(")")
                 ports.append(A.Port(direction=direction, name=name, default=value))
-            elif direction and (self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS)):
+            elif direction and (self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS) or self.at("[")):
                 kind, range_, signed = self.parse_type_qualifiers()
                 while True:
-                    name = self.expect_ident().text
-                    ports.append(A.Port(direction=direction, name=name, kind=kind, range=range_, signed=signed))
+                    token = self.expect_ident()
+                    ports.append(A.Port(direction=direction, name=token.text, kind=kind, range=range_,
+                                        signed=signed, loc=token.loc,
+                                        default_nettype=token.default_nettype or self.default_nettype))
                     if not self.accept(","):
                         break
                     if self.at_any(("input", "output", "inout", "ref")):
@@ -222,8 +227,9 @@ class Parser:
                     elif self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
                         kind, range_, signed = self.parse_type_qualifiers()
             else:
-                name = self.expect_ident().text
-                ports.append(A.Port(direction=direction, name=name))
+                token = self.expect_ident()
+                ports.append(A.Port(direction=direction, name=token.text, loc=token.loc,
+                                    default_nettype=token.default_nettype or self.default_nettype))
             if not self.accept(","):
                 break
         self.expect(")")
@@ -304,7 +310,7 @@ class Parser:
             value = sources[0]
             if kind == "not":
                 value = A.Unary(op="~", operand=value, loc=start.loc)
-        return [A.ContinuousAssign(target=output, value=value, loc=start.loc)]
+        return [A.ContinuousAssign(target=output, value=value, loc=start.loc, primitive=True)]
 
     def parse_parameter_declaration(self) -> list[A.ModuleItem]:
         start = self.advance()
@@ -931,7 +937,8 @@ class Parser:
                 return A.Call(name=name, args=[], loc=token.loc)
             while self.accept("."):
                 name += "." + self.expect_ident().text
-            return A.Identifier(name=name, loc=token.loc)
+            return A.Identifier(name=name, loc=token.loc,
+                                default_nettype=token.default_nettype or self.default_nettype)
         if self.accept("{"):
             # Replication: {count{expr}} versus concatenation: {a, b}
             if self.peek().kind == "number" or self.peek().text == "(":

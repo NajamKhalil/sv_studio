@@ -46,9 +46,10 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
         raw[str(path)] = read_source_lines(path)
         preprocessor = Preprocessor(defines=options.defines, include_dirs=options.include_dirs, diag=diag)
         processed = preprocessor.process(path)
-        tokens = Lexer(processed.text, str(path), diag, processed.line_map).tokenize()
+        tokens = Lexer(processed.text, str(path), diag, processed.line_map,
+                       processed.nettypes, processed.timescale_map).tokenize()
         source = Parser(tokens, diag).parse_source(str(path))
-        source.timescale = processed.timescales[0] if processed.timescales else None
+        source.timescale = source.modules[0].timescale if source.modules else None
         sources.append(source)
     diag.raise_if_errors()
     elaborator = Elaborator(

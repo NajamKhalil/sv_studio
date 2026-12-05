@@ -17,6 +17,64 @@ Last updated: 2026-12-05.
 
 ## Current work
 
+### 2026-12-05: repository organization and live HTML status
+
+- Root entry point: `STATUS.html`, generated from the authoritative feature
+  matrix, this handoff and recorded probe evidence. Includes searchable feature
+  tables, counts, weighted inventory scores, latest milestone and full handoff.
+- `scripts/update_status.py` regenerates the page and synchronizes the packaged
+  matrix. `--watch` refreshes saved metadata changes within one second; the HTML
+  reloads every 30 seconds. `--check` detects stale output and now runs in CI.
+  Feature statuses must still be updated honestly after implementation/testing.
+- Folder layout documented in `docs/PROJECT_LAYOUT.md`, linked from README and
+  HTML. Loose root VCD outputs moved to ignored `build/simulation-output/`.
+  Existing build tools, release distributions and editable-install metadata
+  retained in their appropriate locations.
+- Workflow added to AGENTS.md and Makefile (`status`, `status-watch`).
+- Verification: **79 tests passed**, including HTML escaping and stale-output
+  detection when the handoff, feature matrix or probe evidence changes.
+  `git diff --check` passed with only Windows line-ending notices.
+- Development status watcher is intended for this session (maximum 24 hours);
+  restart `python scripts/update_status.py --watch` in future sessions.
+- Source-side directive work from the preceding milestone is included in the
+  requested Git publication. Installed binaries still await rebuilding.
+- Exact next implementation task remains macro default arguments, followed by
+  token pasting/multiline calls; regenerate STATUS.html at each milestone.
+
+### 2026-12-05 continuation: source-position-aware directive enforcement
+
+- Implemented per-emitted-line directive metadata carried through lexer tokens
+  to identifiers/ports and module timescales. Repeated includes retain distinct
+  expansion state even when original file/line locations are identical.
+- `default_nettype wire/tri/none` now controls scalar implicit nets in supported
+  continuous-assignment destinations, module connections, primitive terminals
+  and untyped ports. `none` produces source-located elaboration errors; unresolved
+  bare RHS/procedural references under `none` are also diagnosed, with routine
+  arguments and return variables recognized.
+- `resetall` restores wire and clears current timescale for subsequent modules,
+  preserving macros. Simulation selects the top module's captured timescale
+  unless overridden on the command line. Mixed-instance timing remains missing.
+- Active includes share state; inactive/commented directives do not alter it.
+  Invalid directives and unsupported default net resolution types fail visibly.
+  Separate input files retain the existing separate preprocessing-unit behavior.
+- Preserved and used the pre-existing Parser default_nettype parameter change.
+- Updated README, audit summary, dashboard source matrix and packaged fallback.
+  Status stays partial and inventory scores stay unchanged: inline directives,
+  complete ANSI/non-ANSI port-kind rules, implicit-net generate scoping,
+  hierarchical name validation and other net resolution types remain incomplete.
+  Other ignored directives do not gain semantics merely through `resetall`.
+- Verification: **77 tests passed** (14 new frontend regressions); counter example
+  printed count=6 at time=72, 7 assertion passes, 0 failures. `git diff --check`
+  passed with only Windows line-ending notices.
+- Installed binaries have not been rebuilt; this milestone is source-side.
+  Historical probe JSON was not regenerated; new evidence is in
+  `tests/test_frontend.py`. No background work is pending.
+- Exact next task: continue step 9 with function-like macro default arguments,
+  including empty/omitted actuals and source-located invalid-call regressions;
+  then token pasting/multiline calls. Re-run the suite and counter, update both
+  dashboard matrices and this handoff. Port/generate scope conformance and
+  frozen dashboard audit execution remain follow-ups before installer rebuild.
+
 ### 2026-12-05 continuation: function-like macro correctness
 
 - Fixed macro invocation offsets that discarded source following inline calls.
@@ -31,9 +89,8 @@ Last updated: 2026-12-05.
 - Verification: 63 tests passed, including an end-to-end nested macro simulation;
   counter example printed count=6 at time=72 with 7 assertion passes, 0 failures.
   `git diff --check` passed (only Windows line-ending notices).
-- Next: implement source-position-aware `default_nettype`/`resetall` state and
-  enforce it during elaboration; the previously added Parser default_nettype
-  parameter remains unused scaffolding, not directive support.
+- Next at that checkpoint (now implemented above for the supported subset):
+  source-position-aware `default_nettype`/`resetall` state and elaboration.
 - Still outstanding: macro defaults/token pasting/multiline invocations,
   dashboard frozen audit re-run support, installed rebuild, and deeper
   force/release conformance (variable release retention/RHS tracking/bit masks).
@@ -268,7 +325,9 @@ Next missing features, one at a time (update the dashboard matrix after each):
 7. DONE: force/release for variables, nets and selects.
 8. DONE: basic gate primitives (and/nand/or/nor/xor/xnor/not/buf).
 9. Parameterized/function-like macros and `default_nettype/`resetall directives
-   (small preprocessor increment; add frontend tests).
+   (PARTIAL: macro argument correctness and wire/tri/none/resetall enforcement
+   tested; next implement macro default arguments, then token pasting/multiline
+   calls; full directive/port/generate semantics remain incomplete).
 10. `enum` and packed `struct` declarations with typedef (AST + elaboration tests).
 11. Queues/dynamic arrays with size, push_back, pop_front and indexing.
 12. Coverage counters with `-cm` instrumentation and a minimal coverage DB/URG.

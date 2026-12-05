@@ -38,6 +38,7 @@ class Literal(Expr):
 @dataclass
 class Identifier(Expr):
     name: str = ""
+    default_nettype: str = "wire"
 
 
 @dataclass
@@ -247,6 +248,7 @@ class Port(Node):
     range: Range | None = None
     signed: bool = False
     default: Expr | None = None
+    default_nettype: str = "wire"
 
 
 @dataclass
@@ -274,6 +276,7 @@ class ContinuousAssign(ModuleItem):
     target: Expr | None = None
     value: Expr | None = None
     delay: Expr | None = None
+    primitive: bool = False
 
 
 @dataclass

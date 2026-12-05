@@ -31,6 +31,9 @@ jobs:
       - name: Check bytecode compilation
         run: python -m compileall -q svstudio tests
 
+      - name: Check generated status report and packaged inventory
+        run: python scripts/update_status.py --check
+
       - name: Run unit and golden regression suite
         run: python -m unittest discover -s tests -v
 

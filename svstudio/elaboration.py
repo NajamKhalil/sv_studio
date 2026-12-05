@@ -178,7 +178,7 @@ class Elaborator:
         if top_name not in self.modules:
             self.diag.error(f"top module {top_name!r} was not found")
             raise ValueError(f"top module {top_name!r} was not found")
-        timescale = self.timescale or next((s.timescale for s in self.sources if s.timescale), DEFAULT_TIMESCALE)
+        timescale = self.timescale or self.modules[top_name].timescale or DEFAULT_TIMESCALE
         self.design_timescale = timescale
         design = Design(
             modules=self.modules,
@@ -261,6 +261,7 @@ class Elaborator:
                 value = value.as_signed()
             instance.params[item.name] = value
         self.create_signals(instance, module, flat_items, scope)
+        self.create_implicit_nets(instance, flat_items, scope)
         self.collect_items(instance, flat_items)
         self.connect_ports(instance, module, connections, parent, scope)
         return instance
@@ -275,6 +276,11 @@ class Elaborator:
         for port in module.ports:
             decl = declarations.get(port.name)
             kind = port.kind or (decl.kind if decl else "wire")
+            if not port.kind and decl is None:
+                if port.default_nettype == "none":
+                    self.diag.error(f"implicit net {port.name!r} forbidden by `default_nettype none", port.loc)
+                else:
+                    kind = port.default_nettype
             range_ = port.range or (decl.range if decl else None)
             signed = port.signed or (bool(decl and decl.signed))
             from .expressions import declared_width, declared_signed
@@ -302,6 +308,64 @@ class Elaborator:
                     self.add_memory(instance, name, width, left, right)
                     continue
                 self.add_signal(instance, name, width, signed, item.kind, item.init, scope)
+
+    def create_implicit_nets(self, instance: Instance, items: list[A.ModuleItem], scope: Scope) -> None:
+        """Infer scalar nets only in the language's implicit-net contexts.
+
+        Continuous-assignment RHS expressions and procedural references do not
+        declare nets. Explicit declarations have already been collected.
+        """
+        rejected: set[str] = set()
+
+        def declare(ident: A.Identifier) -> A.Identifier:
+            name = ident.name
+            if ("." in name or name.startswith("$") or name in instance.signals
+                    or name in instance.memories or name in instance.params):
+                return ident
+            if ident.default_nettype == "none":
+                self.diag.error(f"implicit net {name!r} forbidden by `default_nettype none", ident.loc)
+                rejected.add(name)
+            else:
+                self.add_signal(instance, name, 1, False, ident.default_nettype, None, scope)
+            return ident
+
+        for item in items:
+            if isinstance(item, A.ContinuousAssign):
+                # Only a bare identifier (or concatenation of bare identifiers)
+                # can introduce a continuous-assignment destination net.
+                targets = item.target.items if isinstance(item.target, A.Concat) else [item.target]
+                for target in targets:
+                    if isinstance(target, A.Identifier):
+                        declare(target)
+                if item.primitive:
+                    transform_ast(item.value, declare)
+            elif isinstance(item, A.InstanceDecl):
+                for _, expr in item.connections:
+                    transform_ast(expr, declare)
+
+        # `none must also prevent unresolved references from silently reaching
+        # the evaluator's X fallback. These contexts never create implicit nets.
+        known = (set(instance.signals) | set(instance.memories) | set(instance.params)
+                 | declared_names(items) | {instance.name, instance.module.name})
+
+        def validate(node: Any, names: set[str]) -> None:
+            if isinstance(node, A.Identifier):
+                if (node.default_nettype == "none" and node.name not in names
+                        and node.name not in rejected and "." not in node.name
+                        and not node.name.startswith("$") and node.name != "*"):
+                    self.diag.error(
+                        f"undeclared identifier {node.name!r} under `default_nettype none", node.loc)
+            elif isinstance(node, (A.FunctionDecl, A.TaskDecl)):
+                local = names | {node.name} | {name for arg in node.args for name in arg.names}
+                validate(node.body, local)
+            elif isinstance(node, A.Node):
+                for field_info in fields(node):
+                    validate(getattr(node, field_info.name), names)
+            elif isinstance(node, (list, tuple)):
+                for child in node:
+                    validate(child, names)
+
+        validate(items, known)
 
     def add_signal(
         self,

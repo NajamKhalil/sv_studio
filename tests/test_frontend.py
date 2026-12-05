@@ -4,6 +4,8 @@ import unittest
 
 from svstudio import ast as A
 from svstudio.diagnostics import DiagnosticBag
+from svstudio.diagnostics import DiagnosticError
+from svstudio.compiler import CompilationOptions, compile_sources
 from svstudio.lexer import Lexer
 from svstudio.parser import Parser
 from svstudio.preprocessor import Preprocessor
@@ -15,6 +17,179 @@ except ImportError:  # `unittest discover -s tests` loads modules top-level.
 
 
 class FrontendTests(unittest.TestCase):
+    def test_implicit_wire_and_tri_simulate(self):
+        compilation, _, output, code = run_text('''`default_nettype tri
+module tb;
+assign inferred = 1'b1;
+initial begin #1; $display("%b", inferred); $finish; end
+endmodule
+''')
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.strip(), "1")
+        self.assertEqual(compilation.design.top.signals["inferred"].kind, "tri")
+        self.assertEqual(compilation.design.top.signals["inferred"].width, 1)
+
+    def test_default_nettype_none_diagnostics(self):
+        cases = (
+            "assign typo = 1;",
+            "buf gate(typo, 1'b1);",
+            "child u(typo);",
+        )
+        for item in cases:
+            with self.subTest(item=item), self.assertRaises(DiagnosticError) as caught:
+                run_text("`default_nettype none\nmodule tb;\n" + item +
+                         "\nendmodule\nmodule child(input wire a); endmodule\n", top="tb")
+            error = caught.exception
+            self.assertIn("implicit net 'typo'", str(error))
+
+    def test_resetall_is_not_retroactive_and_preserves_macros(self):
+        compilation, _, output, code = run_text('''`define VALUE 1
+`default_nettype none
+module tb;
+wire explicit_net;
+assign explicit_net = `VALUE;
+`resetall
+assign inferred = explicit_net;
+initial begin #1; $display("%b", inferred); $finish; end
+endmodule
+''')
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.strip(), "1")
+        self.assertEqual(compilation.design.top.signals["inferred"].kind, "wire")
+        with self.assertRaises(DiagnosticError):
+            run_text("`default_nettype none\nmodule tb; assign bad = 1;\n`resetall\nendmodule")
+
+    def test_nettype_include_state_and_original_location(self):
+        with source_files({
+            "strict.svh": "`default_nettype none\n",
+            "body.svh": "assign typo = 1;\n",
+            "top.sv": '`include "strict.svh"\nmodule tb;\n`include "body.svh"\nendmodule\n`resetall\n',
+        }) as root:
+            diag = DiagnosticBag()
+            with self.assertRaises(DiagnosticError):
+                compile_sources(CompilationOptions(files=[str(root / "top.sv")]), diag)
+            self.assertEqual(diag.errors[0].location.file, str(root / "body.svh"))
+            self.assertEqual(diag.errors[0].location.line, 1)
+            self.assertEqual(diag.errors[0].location.column, 8)
+
+    def test_repeated_include_uses_each_expansion_state(self):
+        with source_files({
+            "body.svh": "assign inferred = 1;\n",
+            "top.sv": '''module first;
+`include "body.svh"
+endmodule
+`default_nettype none
+module second;
+`include "body.svh"
+endmodule
+''',
+        }) as root:
+            options = CompilationOptions(files=[str(root / "top.sv")], top="first")
+            compilation = compile_sources(options)
+            self.assertIn("inferred", compilation.design.top.signals)
+            options.top = "second"
+            with self.assertRaises(DiagnosticError):
+                compile_sources(options)
+
+    def test_resetall_restores_timescale_for_following_modules(self):
+        text = '''`timescale 10ns/1ps
+module first; endmodule
+`resetall
+module second; endmodule
+'''
+        first, _, _, _ = run_text(text, top="first")
+        second, _, _, _ = run_text(text, top="second")
+        self.assertEqual(first.design.time_unit_multiplier, 10)
+        self.assertEqual(second.design.time_unit_multiplier, 1)
+        self.assertEqual(first.sources[0].modules[0].timescale, (10, "ns", 1, "ps"))
+        self.assertIsNone(first.sources[0].modules[1].timescale)
+
+    def test_source_files_keep_existing_separate_unit_defaults(self):
+        with source_files({
+            "strict.sv": "`default_nettype none\nmodule unused; endmodule\n",
+            "top.sv": "module tb; assign inferred = 1; endmodule\n",
+        }) as root:
+            compilation = compile_sources(CompilationOptions(
+                files=[str(root / "strict.sv"), str(root / "top.sv")], top="tb"))
+            self.assertEqual(compilation.design.top.signals["inferred"].kind, "wire")
+
+    def test_implicit_module_and_primitive_terminal_nets(self):
+        compilation, _, output, code = run_text('''module child(output wire a);
+assign a = 1;
+endmodule
+module tb;
+child u(link);
+buf g(result, link);
+initial begin #1; $display("%b%b", link, result); $finish; end
+endmodule
+''', top="tb")
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.strip(), "11")
+        self.assertEqual(set(compilation.design.top.signals), {"link", "result"})
+
+    def test_inactive_and_commented_directives_do_not_change_state(self):
+        _, _, output, code = run_text('''/*
+`default_nettype none
+*/
+`ifdef UNDEFINED
+`default_nettype none
+`endif
+module tb;
+assign inferred = 1;
+initial begin #1; $display("%b", inferred); $finish; end
+endmodule
+''')
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.strip(), "1")
+
+    def test_nettype_invalid_and_unsupported_are_diagnosed(self):
+        for directive in ("`default_nettype", "`default_nettype potato",
+                          "`default_nettype wand", "`default_nettype wire extra",
+                          "`resetall extra"):
+            with self.subTest(directive=directive):
+                diag = DiagnosticBag()
+                Preprocessor(diag=diag).process_text(directive, "bad.sv")
+                self.assertTrue(diag.has_errors())
+                self.assertEqual(diag.errors[0].location.line, 1)
+
+    def test_none_allows_explicit_declarations_and_reuses_implicit_net(self):
+        compilation, _, _, code = run_text('''module tb;
+assign inferred = 1;
+`default_nettype none
+wire declared;
+assign declared = inferred;
+assign inferred = 1;
+initial #1 $finish;
+endmodule
+''')
+        self.assertEqual(code, 0)
+        self.assertEqual(set(compilation.design.top.signals), {"inferred", "declared"})
+
+    def test_none_rejects_implicit_port_but_allows_explicit_port(self):
+        for declaration in ("input a", "input [3:0] a", "input signed a"):
+            with self.subTest(declaration=declaration), self.assertRaises(DiagnosticError):
+                run_text(f"`default_nettype none\nmodule tb({declaration}); endmodule")
+        _, _, _, code = run_text("`default_nettype none\nmodule tb(input wire a); endmodule")
+        self.assertEqual(code, 0)
+
+    def test_none_rejects_unresolved_rhs_and_procedural_names(self):
+        for item in ("wire a; assign a = typo;", "initial $display(typo);",
+                     "initial typo = 1;", "assign typo[0] = 1;"):
+            with self.subTest(item=item), self.assertRaises(DiagnosticError):
+                run_text("`default_nettype none\nmodule tb;\n" + item + "\nendmodule")
+
+    def test_none_allows_function_arguments_and_return_variable(self):
+        _, _, output, code = run_text('''`default_nettype none
+module tb;
+function integer twice(input integer x);
+twice = x * 2;
+endfunction
+initial begin $display("%0d", twice(3)); $finish; end
+endmodule
+''')
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.strip(), "6")
+
     def test_function_macro_compiles_and_runs_with_trailing_statements(self):
         _, _, output, code = run_text('''`define ADD(a,b) ((a)+(b))
 module tb;

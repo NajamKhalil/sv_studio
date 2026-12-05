@@ -111,7 +111,7 @@ Status meanings:
 | Feature | Status | Evidence |
 | --- | --- | --- |
 | Lexing, source locations and syntax diagnostics | Partial | `lexer.py`, `diagnostics.py`; fork/join probe yields recursion error rather than a useful unsupported-syntax diagnostic |
-| Macros, includes and conditional compilation | Partial | `preprocessor.py`; resets per source; directives such as default_nettype/resetall/line are not fully applied |
+| Macros, includes and conditional compilation | Partial | 2026-12-05: source-position-aware default_nettype wire/tri/none enforcement and resetall nettype/timescale reset, including include/conditional regressions. Other default net types rejected; per-source units, inline directives, full port/generate scope rules and `line remain incomplete |
 | Filelists and nested lists | Partial | `cli.py:_read_filelist`; whole-line tokenization and merged `-f`/`-F` semantics |
 | Modules, ports, parameters and hierarchy | Partial | `elaboration.py`; existing counter regression |
 | Multiple root modules and config/library binding | Missing/partial | `select_top` picks one candidate; no config/library resolver |
