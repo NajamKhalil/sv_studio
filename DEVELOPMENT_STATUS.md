@@ -17,6 +17,42 @@ Last updated: 2026-12-05.
 
 ## Current work
 
+### 2026-12-05: dynamic arrays, queues and associative arrays
+
+- User selected containers ahead of the previously queued macro-default task.
+- Added runtime storage in `svstudio/collections.py`, AST/parser support,
+  elaboration, evaluation, assignment and procedural execution integration.
+- Implemented one-dimensional integral-element dynamic allocation (`new[n]`,
+  retaining/resizing with `new[n](old)`), value copies, indexing, size and delete.
+- Implemented bounded/unbounded queues, insertion/deletion, push/pop at both
+  ends, `$` indexing, concatenation, assignment patterns and queue read slices.
+- Implemented associative integer-family/string/wildcard keys, value copying,
+  exists/num/size/delete and ordered first/last/next/prev for typed keys.
+  Missing reads do not insert; unknown keys do not write.
+- Added local container/scalar declarations, foreach indices, for-loop
+  declarations, basic string variables for key traversal, NBA capture and
+  change-event/combinational sensitivity. Fixed the pre-existing increment AST
+  literal (i++ previously added zero) and signed decimal formatting.
+- Full conformance remains PARTIAL. `docs/ARRAYS.md` lists the supported syntax
+  and gaps: multidimensional/arbitrary types, ports/routine array arguments,
+  advanced methods, full lifetime/ref semantics, hierarchical containers,
+  iteration under mutation, packed-element writes and native DVE array views.
+  Dynamic allocations currently have an explicit 1,000,000-element ceiling.
+- Verification: **92 tests passed**, including **13 new container regressions**.
+  Counter: count=6 at time=72, 7 assertion passes, 0 failures.
+- Strict source audit: **31 MATCH, 11 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across
+  43 probes; strict exit 1 is expected for remaining product gaps. Formerly
+  rejected dynamic_array now MATCH; two added probes (queue_operations and
+  associative_array) both MATCH. No mismatch/timeout/harness error.
+- Feature inventory changed Missing → Partial; source and packaged evidence,
+  native-dashboard inventory and root HTML are refreshed. Installed binaries
+  remain older; rebuilding/upgrading them is still pending.
+- Exact next work: complete array ports/routine arguments and hierarchical
+  container lookup before claiming full support; add mutation/alias/lifetime
+  regressions and multidimensional/type coverage. Macro defaults/token pasting
+  remain queued, along with the other parity gaps. Regenerate status after
+  each milestone; preserve historical installed-audit evidence.
+
 ### 2026-12-05: repository organization and live HTML status
 
 - Root entry point: `STATUS.html`, generated from the authoritative feature
@@ -141,9 +177,9 @@ Live native feature dashboard added:
   Export CSV writes the full matrix. Packaged fallback copies live in
   svstudio/resources and are included in wheel and Windows build.
 
-Current targeted probe status after fixes: **28 MATCH, 12 REJECTED, 1 UNVERIFIED_ACCEPTANCE, 0 MISMATCH, 0 TIMEOUT**.
+Current targeted probe status after container implementation: **31 MATCH, 11 REJECTED, 1 UNVERIFIED_ACCEPTANCE, 0 MISMATCH, 0 TIMEOUT** (43 probes).
 Remaining REJECTED items are missing major subsystems (packages/imports, interfaces,
-classes/randomization, structs/enums, dynamic arrays/queues, fork/join/process control,
+classes/randomization, structs/enums, fork/join/process control,
 covergroups/coverage DB/CLI, full SVA/disable iff, switch primitives/UDP, coverage/library/Xprop
 CLI flags, DVE sessions, etc.). Full VCS/DVE parity is still not achieved.
 
@@ -329,7 +365,9 @@ Next missing features, one at a time (update the dashboard matrix after each):
    tested; next implement macro default arguments, then token pasting/multiline
    calls; full directive/port/generate semantics remain incomplete).
 10. `enum` and packed `struct` declarations with typedef (AST + elaboration tests).
-11. Queues/dynamic arrays with size, push_back, pop_front and indexing.
+11. PARTIAL: dynamic arrays, queues and associative arrays now have runtime
+    storage, core methods, copy/iteration/events and 13 regressions. Continue
+    from the latest container milestone above for full conformance gaps.
 12. Coverage counters with `-cm` instrumentation and a minimal coverage DB/URG.
 13. DVE source breakpoints and shared debugger command layer, then session save/load.
 14. Rebuild/upgrade the installed Windows binaries after the relevant checks pass.

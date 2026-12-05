@@ -28,6 +28,9 @@ Passing the current test suite does not establish VCS compatibility.
 - `initial`, `always`, `always_ff`, `always_comb`, `always_latch`, and `final`
 - Blocks, `if`, `case`/`casex`/`casez`, `for`, `while`, `repeat`, `forever`
 - Continuous assignments and blocking/nonblocking procedural assignments
+- One-dimensional dynamic arrays, queues and associative arrays: allocation,
+  copying, indexing, container methods and `foreach`.
+  See [supported array behavior and limitations](docs/ARRAYS.md).
 - Immediate and clocked concurrent assertions (`|->`, `|=>`, `##N`)
 - System tasks: `$display`, `$write`, `$monitor`, `$finish`, `$time`, `$random`,
   `$test$plusargs`, VCD dump tasks, and more

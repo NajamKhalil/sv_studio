@@ -11,6 +11,7 @@ from .diagnostics import DiagnosticBag
 from .expressions import Evaluator
 from .logic import Bits
 from .signals import Memory, REG_KINDS, Signal
+from .collections import Collection
 
 DEFAULT_TIMESCALE = (1, "ns", 1, "ps")
 
@@ -24,6 +25,8 @@ class Instance:
     path: str
     signals: dict[str, Signal] = field(default_factory=dict)
     memories: dict[str, Memory] = field(default_factory=dict)
+    collections: dict[str, Collection] = field(default_factory=dict)
+    strings: dict[str, Bits] = field(default_factory=dict)
     params: dict[str, Bits] = field(default_factory=dict)
     children: dict[str, "Instance"] = field(default_factory=dict)
     functions: dict[str, A.FunctionDecl] = field(default_factory=dict)
@@ -297,6 +300,15 @@ class Elaborator:
                     continue
                 if item.kind == "genvar":
                     continue
+                if item.container:
+                    from .expressions import make_collection
+                    instance.collections[name] = make_collection(item, Evaluator(scope))
+                    continue
+                if item.kind == "string":
+                    if item.array is not None or item.range is not None:
+                        raise ValueError(f"{item.loc}: string arrays and packed string declarations are unsupported")
+                    instance.strings[name] = Evaluator(scope).eval(item.init) if item.init else Bits("0")
+                    continue
                 from .expressions import declared_width, declared_signed
                 width = declared_width(item.kind, item.range, Evaluator(scope))
                 signed = declared_signed(item.kind, item.signed)
@@ -309,6 +321,11 @@ class Elaborator:
                     continue
                 self.add_signal(instance, name, width, signed, item.kind, item.init, scope)
 
+        for item in items:
+            if isinstance(item, A.Decl) and item.container and item.init is not None:
+                for name in item.names:
+                    instance.collections[name].assign(Evaluator(scope).array_value(item.init))
+
     def create_implicit_nets(self, instance: Instance, items: list[A.ModuleItem], scope: Scope) -> None:
         """Infer scalar nets only in the language's implicit-net contexts.
 
@@ -320,7 +337,8 @@ class Elaborator:
         def declare(ident: A.Identifier) -> A.Identifier:
             name = ident.name
             if ("." in name or name.startswith("$") or name in instance.signals
-                    or name in instance.memories or name in instance.params):
+                    or name in instance.memories or name in instance.collections
+                    or name in instance.strings or name in instance.params):
                 return ident
             if ident.default_nettype == "none":
                 self.diag.error(f"implicit net {name!r} forbidden by `default_nettype none", ident.loc)
@@ -346,6 +364,7 @@ class Elaborator:
         # `none must also prevent unresolved references from silently reaching
         # the evaluator's X fallback. These contexts never create implicit nets.
         known = (set(instance.signals) | set(instance.memories) | set(instance.params)
+                 | set(instance.collections) | set(instance.strings)
                  | declared_names(items) | {instance.name, instance.module.name})
 
         def validate(node: Any, names: set[str]) -> None:
@@ -358,6 +377,16 @@ class Elaborator:
             elif isinstance(node, (A.FunctionDecl, A.TaskDecl)):
                 local = names | {node.name} | {name for arg in node.args for name in arg.names}
                 validate(node.body, local)
+            elif isinstance(node, A.Block):
+                local = names | {name for stmt in node.statements if isinstance(stmt, A.DeclStmt)
+                                 for decl in stmt.declarations for name in decl.names}
+                validate(node.statements, local)
+            elif isinstance(node, A.ForeachStmt):
+                validate(node.body, names | {node.index})
+            elif isinstance(node, A.ForStmt) and isinstance(node.init, A.DeclStmt):
+                local = names | {name for decl in node.init.declarations for name in decl.names}
+                for child in (node.init, node.cond, node.step, node.body):
+                    validate(child, local)
             elif isinstance(node, A.Node):
                 for field_info in fields(node):
                     validate(getattr(node, field_info.name), names)

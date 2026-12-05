@@ -93,6 +93,17 @@ class Call(Expr):
 
 
 @dataclass
+class NewArray(Expr):
+    size: Expr | None = None
+    initial: Expr | None = None
+
+
+@dataclass
+class ArrayLiteral(Expr):
+    items: list[Expr] = field(default_factory=list)
+
+
+@dataclass
 class Range(Node):
     left: Expr | None = None
     right: Expr | None = None
@@ -111,6 +122,18 @@ class Stmt(Node):
 class Block(Stmt):
     statements: list[Stmt] = field(default_factory=list)
     name: str = ""
+
+
+@dataclass
+class DeclStmt(Stmt):
+    declarations: list["Decl"] = field(default_factory=list)
+
+
+@dataclass
+class ForeachStmt(Stmt):
+    array: str = ""
+    index: str = ""
+    body: Stmt | None = None
 
 
 @dataclass
@@ -260,6 +283,9 @@ class Decl(ModuleItem):
     init: Expr | None = None
     array: Range | None = None
     direction: str = "input"
+    container: str = ""
+    index_kind: str = ""
+    bound: Expr | None = None
 
 
 @dataclass
@@ -369,7 +395,7 @@ def walk_expr(node: Node) -> Iterator[Expr]:
                 yield from walk_expr(node.left)
             if node.right:
                 yield from walk_expr(node.right)
-    elif isinstance(node, Concat):
+    elif isinstance(node, (Concat, ArrayLiteral)):
         for item in node.items:
             yield from walk_expr(item)
     elif isinstance(node, Replicate):
@@ -392,6 +418,11 @@ def walk_expr(node: Node) -> Iterator[Expr]:
     elif isinstance(node, Call):
         for arg in node.args:
             yield from walk_expr(arg)
+    elif isinstance(node, NewArray):
+        if node.size:
+            yield from walk_expr(node.size)
+        if node.initial:
+            yield from walk_expr(node.initial)
     elif isinstance(node, Range):
         if node.left:
             yield from walk_expr(node.left)
@@ -405,6 +436,14 @@ def walk_stmt(node: Node) -> Iterator[Stmt]:
     if isinstance(node, Block):
         for stmt in node.statements:
             yield from walk_stmt(stmt)
+    elif isinstance(node, DeclStmt):
+        for decl in node.declarations:
+            if decl.init:
+                yield from walk_expr(decl.init)
+    elif isinstance(node, ForeachStmt):
+        yield Identifier(name=node.array, loc=node.loc)
+        if node.body:
+            yield from walk_stmt(node.body)
     elif isinstance(node, Assign):
         if node.target:
             yield from walk_expr(node.target)
@@ -495,4 +534,6 @@ def read_identifiers(node: Node) -> set[str]:
             # Keep hierarchical names intact: port bindings and cross-module
             # references use the full path to find the right signal.
             result.add(child.name)
+        elif isinstance(child, Call) and "." in child.name:
+            result.add(child.name.rsplit(".", 1)[0])
     return result

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from .logic import Bits
 from .signals import Memory, Signal
+from .collections import Collection
 
 if TYPE_CHECKING:
     from .elaboration import Instance
@@ -46,6 +47,8 @@ class Scope:
         self.locals: dict[str, Bits] = dict(locals_ or {})
         self.parent = parent
         self.genvars: dict[str, int] = dict(genvars or {})
+        self.collections: dict[str, Collection] = {}
+        self.string_names: set[str] = set()
 
     def child(self, locals_: dict[str, Bits] | None = None) -> "Scope":
         return Scope(instance=self.instance, locals_=locals_, parent=self, genvars=self.genvars)
@@ -92,6 +95,26 @@ class Scope:
         if self.instance is None or "." in name or name.startswith("$root"):
             return None
         return self.instance.memories.get(name)
+
+    def resolve_collection(self, name: str) -> Collection | None:
+        scope = self
+        while scope is not None:
+            if name in scope.collections:
+                return scope.collections[name]
+            if name in scope.locals:
+                return None
+            scope = scope.parent
+        if self.instance is None:
+            return None
+        return self.instance.collections.get(name)
+
+    def is_string(self, name: str) -> bool:
+        scope = self
+        while scope is not None:
+            if name in scope.locals:
+                return name in scope.string_names
+            scope = scope.parent
+        return self.instance is not None and name in self.instance.strings
 
     def _resolve_hierarchical(self, name: str) -> Signal | None:
         if self.instance is None or self.instance.design is None:
@@ -142,6 +165,8 @@ class Scope:
         if signal is not None:
             return signal.value
         if self.instance is not None:
+            if name in self.instance.strings:
+                return self.instance.strings[name]
             return self.instance.params.get(name)
         return None
 

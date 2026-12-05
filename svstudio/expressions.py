@@ -25,6 +25,7 @@ from .logic import (
     unary_arithmetic,
 )
 from .signals import Signal
+from .collections import ArrayAllocation, ArrayValue, Collection
 
 if TYPE_CHECKING:
     from .kernel import Kernel
@@ -54,6 +55,19 @@ def declared_signed(kind: str, signed: bool) -> bool:
     return signed or kind in SIGNED_BUILTINS
 
 
+def make_collection(decl: A.Decl, evaluator: "Evaluator") -> Collection:
+    if decl.kind not in ("bit", "logic", "reg", "byte", "shortint", "int", "integer", "longint", "time"):
+        raise ValueError(f"{decl.loc}: unsupported array element type {decl.kind!r}")
+    bound = None
+    if decl.bound is not None:
+        bound = evaluator.integer(decl.bound)
+        if bound is None or bound < 0:
+            raise ValueError(f"{decl.loc}: queue bound must be a nonnegative known integer")
+    return Collection(decl.container, declared_width(decl.kind, decl.range, evaluator),
+                      declared_signed(decl.kind, decl.signed), decl.kind == "bit",
+                      decl.index_kind, bound)
+
+
 def slice_positions(left: int, right: int, mode: str, base_width: int) -> tuple[int, int, bool]:
     """Return (start_lsb, width, ascending) for a select expression."""
     if mode == ":":
@@ -74,7 +88,46 @@ class Evaluator:
         self.kernel = kernel
         self.diag = diag if diag is not None else DiagnosticBag()
 
-    def eval(self, expr: A.Expr | None) -> Bits:
+    def integer(self, expr: A.Expr | None) -> int | None:
+        value = self.eval(expr)
+        if not isinstance(value, Bits):
+            raise ValueError(f"{getattr(expr, 'loc', '')}: expected an integral value")
+        return value.to_int(signed=isinstance(value, SignedBits))
+
+    def array_value(self, expr: A.Expr | None) -> ArrayValue | ArrayAllocation:
+        if isinstance(expr, (A.Concat, A.ArrayLiteral)):
+            values = []
+            for item in expr.items:
+                value = self.eval(item)
+                if isinstance(value, ArrayValue) and value.entries is None:
+                    values.extend(value.values)
+                elif isinstance(value, Bits):
+                    values.append(value)
+                else:
+                    raise ValueError(f"{expr.loc}: unsupported array assignment element")
+            return ArrayValue(values)
+        value = self.eval(expr)
+        if not isinstance(value, (ArrayValue, ArrayAllocation)):
+            raise ValueError(f"{getattr(expr, 'loc', '')}: array assignment requires an array value")
+        return value
+
+    def collection_key(self, array: Collection, expr: A.Expr | None):
+        if array.kind == "associative" and array.index_kind == "string":
+            if isinstance(expr, A.Literal) and isinstance(expr.value, str):
+                return expr.value
+            from .system_tasks import decode_string
+            value = self.eval(expr)
+            return decode_string(value) if value.is_fully_known else None
+        if array.kind != "associative":
+            child = self.scope.child({"$": Bits.from_int(array.size - 1, 32).as_signed()})
+            return Evaluator(child, self.kernel, self.diag).integer(expr)
+        value = self.eval(expr)
+        width = BUILTIN_WIDTHS.get(array.index_kind)
+        if width:
+            return value.resize(width).to_int(signed=True)
+        return value.to_uint()
+
+    def eval(self, expr: A.Expr | None) -> Bits | ArrayValue | ArrayAllocation:
         if expr is None:
             return Bits("x")
         if isinstance(expr, A.Literal):
@@ -86,6 +139,9 @@ class Evaluator:
         if isinstance(expr, A.Identifier):
             if expr.name == "*":
                 return Bits("1")
+            array = self.scope.resolve_collection(expr.name)
+            if array is not None:
+                return array.snapshot()
             value = self.scope.resolve_value(expr.name)
             if value is None:
                 mem = self.scope.resolve_memory(expr.name)
@@ -96,6 +152,9 @@ class Evaluator:
             return value
         if isinstance(expr, A.Select):
             if isinstance(expr.base, A.Identifier):
+                array = self.scope.resolve_collection(expr.base.name)
+                if array is not None:
+                    return array.read(self.collection_key(array, expr.index))
                 mem = self.scope.resolve_memory(expr.base.name)
                 if mem is not None:
                     index = self.eval(expr.index).to_uint()
@@ -108,6 +167,16 @@ class Evaluator:
                 return Bits("x")
             return select(base, Bits.from_int(index, 32))
         if isinstance(expr, A.Slice):
+            if isinstance(expr.base, A.Identifier):
+                array = self.scope.resolve_collection(expr.base.name)
+                if array is not None:
+                    if array.kind != "queue" or expr.mode != ":":
+                        raise ValueError(f"{expr.loc}: only queue slices [lo:hi] are supported")
+                    left = self.collection_key(array, expr.left)
+                    right = self.collection_key(array, expr.right)
+                    if left is None or right is None or left < 0 or right < left or right >= array.size:
+                        return ArrayValue([])
+                    return ArrayValue(list(array.values[left:right + 1]))
             base = self.eval(expr.base)
             left = self.eval(expr.left).to_uint()
             right = self.eval(expr.right).to_uint()
@@ -116,7 +185,28 @@ class Evaluator:
             start, width, ascending = slice_positions(left, right, expr.mode, base.width)
             return select(base, Bits.from_int(start, 32), width, ascending)
         if isinstance(expr, A.Concat):
-            return concat([self.eval(item) for item in expr.items])
+            values = [self.eval(item) for item in expr.items]
+            if any(isinstance(value, ArrayValue) for value in values):
+                result = []
+                for value in values:
+                    if isinstance(value, ArrayValue) and value.entries is None:
+                        result.extend(value.values)
+                    elif isinstance(value, Bits):
+                        result.append(value)
+                    else:
+                        raise ValueError(f"{expr.loc}: invalid array concatenation")
+                return ArrayValue(result)
+            return concat(values)
+        if isinstance(expr, A.ArrayLiteral):
+            return self.array_value(expr)
+        if isinstance(expr, A.NewArray):
+            size = self.integer(expr.size)
+            if size is None or size < 0 or size > 1_000_000:
+                raise ValueError(f"{expr.loc}: dynamic array size must be known and between 0 and 1000000")
+            initial = self.array_value(expr.initial) if expr.initial is not None else None
+            if isinstance(initial, ArrayAllocation):
+                raise ValueError(f"{expr.loc}: nested allocation initializer is unsupported")
+            return ArrayAllocation(size, initial)
         if isinstance(expr, A.Replicate):
             count = self.eval(expr.count).to_uint()
             if count is None:
@@ -195,6 +285,17 @@ class Evaluator:
 
     def eval_call(self, expr: A.Call) -> Bits:
         name = expr.name
+        if "." in name:
+            owner, method = name.rsplit(".", 1)
+            array = self.scope.resolve_collection(owner)
+            if array is not None:
+                try:
+                    before = array.snapshot()
+                    result = self.collection_method(array, method, expr)
+                    array.changed(before)
+                    return result
+                except ValueError as exc:
+                    raise ValueError(f"{expr.loc}: {exc}") from exc
         if name.startswith("$"):
             from .system_tasks import call_system_task
 
@@ -259,6 +360,67 @@ class Evaluator:
         self.warn(f"unknown function {name!r} evaluated as 'x", expr.loc)
         return Bits("x")
 
+    def collection_method(self, array: Collection, method: str, expr: A.Call) -> Bits:
+        args = expr.args
+        arities = {"size": (0,), "delete": (0,)}
+        if array.kind == "queue":
+            arities.update(delete=(0, 1), insert=(2,), push_front=(1,), push_back=(1,),
+                           pop_front=(0,), pop_back=(0,))
+        elif array.kind == "associative":
+            arities.update(num=(0,), exists=(1,), delete=(0, 1),
+                           first=(1,), last=(1,), next=(1,), prev=(1,))
+        if method not in arities or len(args) not in arities[method]:
+            raise ValueError(f"unsupported {array.kind} array method or argument count: {method}")
+        if method in ("size", "num"):
+            return Bits.from_int(array.size, 32).as_signed()
+        if method == "delete":
+            if not args:
+                array.values.clear()
+                array.entries.clear()
+            else:
+                key = self.collection_key(array, args[0])
+                if array.kind == "associative":
+                    array.entries.pop(key, None)
+                elif isinstance(key, int) and 0 <= key < array.size:
+                    del array.values[key]
+            return Bits("0")
+        if method == "exists":
+            return Bits.from_int(int(self.collection_key(array, args[0]) in array.entries), 32)
+        if method in ("first", "last", "next", "prev"):
+            if array.index_kind == "*":
+                raise ValueError("wildcard associative arrays do not support ordered traversal")
+            keys = array.keys()
+            if method in ("next", "prev"):
+                key = self.collection_key(array, args[0])
+                keys = [] if key is None else [k for k in keys if (k > key if method == "next" else k < key)]
+            if not keys:
+                return Bits.from_int(0, 32)
+            key = keys[-1] if method in ("last", "prev") else keys[0]
+            if isinstance(key, str):
+                if not isinstance(args[0], A.Identifier) or not self.scope.is_string(args[0].name):
+                    raise ValueError("string-key traversal requires a string variable")
+                from .system_tasks import encode_string
+                value = encode_string(key)
+            else:
+                value = Bits.from_int(key, BUILTIN_WIDTHS.get(array.index_kind, 32)).as_signed()
+            write_lvalue(args[0], value, self.scope, self.kernel, expr)
+            return Bits.from_int(1, 32)
+        if method in ("pop_front", "pop_back"):
+            return array.values.pop(0 if method == "pop_front" else -1) if array.size else array.default()
+        if method in ("push_front", "push_back"):
+            value = array.normalize(self.eval(args[0]))
+            array.values.insert(0 if method == "push_front" else array.size, value)
+            array.trim()
+            return Bits("0")
+        if method == "insert":
+            index = self.collection_key(array, args[0])
+            value = array.normalize(self.eval(args[1]))
+            if isinstance(index, int) and 0 <= index <= array.size:
+                array.values.insert(index, value)
+                array.trim()
+            return Bits("0")
+        raise ValueError(f"unsupported array method {method}")
+
     def eval_range(self, range_: A.Range | None) -> int:
         if range_ is None:
             return 1
@@ -274,7 +436,7 @@ class Evaluator:
 
 def write_lvalue(
     target: A.Expr | None,
-    value: Bits,
+    value: Bits | ArrayValue | ArrayAllocation,
     scope: Scope,
     kernel: "Kernel | None",
     driver: object,
@@ -282,9 +444,35 @@ def write_lvalue(
 ) -> None:
     """Assign *value* to an lvalue expression."""
     if isinstance(target, A.Identifier):
+        array = scope.resolve_collection(target.name)
+        if array is not None:
+            if blocking or kernel is None:
+                array.assign(value)
+            else:
+                kernel.schedule_nba(lambda: array.assign(value))
+            return
+        if scope.is_string(target.name):
+            if not isinstance(value, Bits):
+                raise ValueError(f"{target.loc}: string assignment requires an integral/string value")
+            def assign_string():
+                if scope.find_local(target.name) is not None:
+                    scope.set_local(target.name, value)
+                else:
+                    scope.instance.strings[target.name] = value
+            if blocking or kernel is None:
+                assign_string()
+            else:
+                kernel.schedule_nba(assign_string)
+            return
         local = scope.find_local(target.name)
         if local is not None:
-            scope.set_local(target.name, value.resize(local.width, False))
+            signed = isinstance(local, SignedBits)
+            normalized = value.resize(local.width, signed)
+            normalized = normalized.as_signed() if signed else normalized
+            if blocking or kernel is None:
+                scope.set_local(target.name, normalized)
+            else:
+                kernel.schedule_nba(lambda: scope.set_local(target.name, normalized))
             return
         signal = scope.resolve_signal(target.name)
         if signal is None:
@@ -292,6 +480,15 @@ def write_lvalue(
         apply_drive(signal, value, kernel, driver, blocking)
         return
     if isinstance(target, A.Select) and isinstance(target.base, A.Identifier):
+        array = scope.resolve_collection(target.base.name)
+        if array is not None:
+            key = Evaluator(scope, kernel).collection_key(array, target.index)
+            normalized = array.normalize(value)
+            if blocking or kernel is None:
+                array.write(key, normalized)
+            else:
+                kernel.schedule_nba(lambda: array.write(key, normalized))
+            return
         memory = scope.resolve_memory(target.base.name)
         if memory is not None:
             evaluator = Evaluator(scope, kernel)
@@ -348,6 +545,10 @@ def lvalue_width(target: A.Expr, scope: Scope, kernel: "Kernel | None") -> int:
         signal = scope.resolve_signal(target.name)
         return signal.width if signal else 1
     if isinstance(target, (A.Select, A.Slice)):
+        if isinstance(target, A.Select) and isinstance(target.base, A.Identifier):
+            array = scope.resolve_collection(target.base.name)
+            if array is not None:
+                return array.width
         signal = resolve_base_signal(target.base, scope)
         if signal is None:
             return 1

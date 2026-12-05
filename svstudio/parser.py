@@ -10,7 +10,7 @@ from .lexer import Token
 from .logic import Bits, concat, replicate
 
 NET_TYPES = frozenset(
-    "wire wand wor tri triand trior trireg tri0 tri1 supply0 supply1 reg logic bit byte shortint int longint integer time realtime real shortreal genvar".split()
+    "wire wand wor tri triand trior trireg tri0 tri1 supply0 supply1 reg logic bit byte shortint int longint integer time realtime real shortreal string genvar".split()
 )
 DECL_MODIFIERS = frozenset(("signed", "unsigned", "var", "const", "automatic", "static"))
 
@@ -361,10 +361,31 @@ class Parser:
         declarations = []
         while True:
             name = self.expect_ident().text
-            array = self.parse_range_opt()
+            array = None
+            container, index_kind, bound = "", "", None
+            if self.at("[") and self.peek(1).text == "]":
+                self.advance(); self.advance()
+                container = "dynamic"
+            elif self.at("[") and self.peek(1).text == "$":
+                self.advance(); self.advance()
+                container = "queue"
+                if self.accept(":"):
+                    bound = self.parse_expression()
+                self.expect("]")
+            elif self.at("[") and self.peek(1).text in (
+                    "int", "integer", "byte", "shortint", "longint", "string", "*"):
+                self.advance()
+                index_kind = self.advance().text
+                self.expect("]")
+                container = "associative"
+            else:
+                array = self.parse_range_opt()
+            if self.at("["):
+                raise ParseError("multidimensional unpacked arrays are not supported", self.peek())
             init = self.parse_expression() if self.accept("=") else None
             declarations.append(A.Decl(kind=kind or "wire", names=[name], range=range_,
-                                       signed=signed, init=init, array=array, loc=start.loc))
+                                       signed=signed, init=init, array=array, loc=start.loc,
+                                       container=container, index_kind=index_kind, bound=bound))
             if not self.accept(","):
                 break
         self.expect(";")
@@ -580,6 +601,17 @@ class Parser:
     # ------------------------------------------------------------------ #
     def parse_statement(self, require_semicolon: bool = True) -> A.Stmt:
         token = self.peek()
+        if token.text in NET_TYPES or token.text in DECL_MODIFIERS:
+            return A.DeclStmt(declarations=self.parse_net_declaration(), loc=token.loc)
+        if token.text == "foreach":
+            self.advance()
+            self.expect("(")
+            name = self.expect_ident().text
+            self.expect("[")
+            index = self.expect_ident().text
+            self.expect("]")
+            self.expect(")")
+            return A.ForeachStmt(array=name, index=index, body=self.parse_statement(), loc=token.loc)
         if token.text == "begin":
             return self.parse_block()
         if token.text == "fork":
@@ -668,7 +700,7 @@ class Parser:
             else:
                 self.accept(";")
             return A.Assign(target=expr, value=A.Binary(op="+" if op == "++" else "-", left=expr,
-                                                        right=A.Literal(Bits.from_int(1, 1))), loc=token.loc)
+                                                         right=A.Literal(value=Bits.from_int(1, 32))), loc=token.loc)
         if require_semicolon:
             self.expect(";")
         else:
@@ -922,6 +954,24 @@ class Parser:
 
     def parse_primary(self) -> A.Expr:
         token = self.peek()
+        if self.accept("new"):
+            self.expect("[")
+            size = self.parse_expression()
+            self.expect("]")
+            initial = None
+            if self.accept("("):
+                initial = self.parse_expression()
+                self.expect(")")
+            return A.NewArray(size=size, initial=initial, loc=token.loc)
+        if self.accept("'"):
+            self.expect("{")
+            items = []
+            if not self.at("}"):
+                items.append(self.parse_expression())
+                while self.accept(","):
+                    items.append(self.parse_expression())
+            self.expect("}")
+            return A.ArrayLiteral(items=items, loc=token.loc)
         if token.kind == "number":
             self.advance()
             return A.Literal(value=token.value, raw=token.text, loc=token.loc)
@@ -931,6 +981,8 @@ class Parser:
         if token.kind in ("ident", "keyword"):
             self.advance()
             name = token.text
+            if name == "$":
+                return A.Identifier(name=name, loc=token.loc)
             if name.startswith("$"):
                 # System tasks/functions are always calls, even with no
                 # parentheses (e.g. ``$finish;`` and ``$time``).
@@ -940,6 +992,8 @@ class Parser:
             return A.Identifier(name=name, loc=token.loc,
                                 default_nettype=token.default_nettype or self.default_nettype)
         if self.accept("{"):
+            if self.accept("}"):
+                return A.ArrayLiteral(items=[], loc=token.loc)
             # Replication: {count{expr}} versus concatenation: {a, b}
             if self.peek().kind == "number" or self.peek().text == "(":
                 saved = self.pos

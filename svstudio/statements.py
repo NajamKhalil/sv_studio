@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Iterator
 from . import ast as A
 from .context import BreakSignal, ContinueSignal, ReturnSignal, Scope
 from .diagnostics import DiagnosticBag
-from .expressions import Evaluator, resolve_base_signal, slice_positions, write_lvalue
+from .expressions import Evaluator, declared_signed, declared_width, make_collection, resolve_base_signal, slice_positions, write_lvalue
 from .kernel import DelayWait, EventWait, Process, Wait, TIME_UNIT_FS
 from .logic import Bits, case_compare
 from .signals import Signal
@@ -35,8 +35,52 @@ def execute_stmt(
     ev = Evaluator(scope, kernel, diag)
 
     if isinstance(stmt, A.Block):
+        scope = scope.child()
         for child in stmt.statements:
             yield from execute_stmt(child, scope, kernel, diag)
+        return
+
+    if isinstance(stmt, A.DeclStmt):
+        for decl in stmt.declarations:
+            for name in decl.names:
+                if decl.container:
+                    array = make_collection(decl, ev)
+                    scope.collections[name] = array
+                    if decl.init is not None:
+                        array.assign(ev.array_value(decl.init))
+                elif decl.array is not None:
+                    raise ValueError(f"{decl.loc}: local fixed unpacked memories are not yet supported")
+                elif decl.kind == "string":
+                    scope.string_names.add(name)
+                    scope.locals[name] = ev.eval(decl.init) if decl.init else Bits("0")
+                else:
+                    width = declared_width(decl.kind, decl.range, ev)
+                    signed = declared_signed(decl.kind, decl.signed)
+                    value = ev.eval(decl.init) if decl.init is not None else Bits(
+                        ("0" if decl.kind == "bit" else "x") * width)
+                    value = value.resize(width, signed)
+                    scope.locals[name] = value.as_signed() if signed else value
+        return
+
+    if isinstance(stmt, A.ForeachStmt):
+        array = scope.resolve_collection(stmt.array)
+        if array is None:
+            raise ValueError(f"{stmt.loc}: foreach requires a supported unpacked container")
+        if array.index_kind == "*":
+            raise ValueError(f"{stmt.loc}: foreach is not allowed on wildcard associative arrays")
+        child = scope.child()
+        from .system_tasks import encode_string
+        for key in array.keys():
+            if isinstance(key, str):
+                child.string_names.add(stmt.index)
+            child.locals[stmt.index] = (encode_string(key) if isinstance(key, str)
+                                       else Bits.from_int(key, 64).as_signed())
+            try:
+                yield from execute_stmt(stmt.body, child, kernel, diag)
+            except ContinueSignal:
+                continue
+            except BreakSignal:
+                break
         return
 
     if isinstance(stmt, (A.ForceStmt, A.ReleaseStmt)):
@@ -81,14 +125,10 @@ def execute_stmt(
         return
 
     if isinstance(stmt, A.Assign):
-        value = ev.eval(stmt.value)
+        array = scope.resolve_collection(stmt.target.name) if isinstance(stmt.target, A.Identifier) else None
+        value = ev.array_value(stmt.value) if array is not None else ev.eval(stmt.value)
         if stmt.delay is not None and kernel is not None:
             yield DelayWait(kernel.delay_to_fs(ev.eval(stmt.delay)))
-        if isinstance(stmt.target, A.Identifier):
-            current = scope.find_local(stmt.target.name)
-            if current is not None:
-                scope.set_local(stmt.target.name, value.resize(current.width, False))
-                return
         write_lvalue(stmt.target, value, scope, kernel, driver=stmt, blocking=stmt.blocking)
         return
 
@@ -116,6 +156,9 @@ def execute_stmt(
         return
 
     if isinstance(stmt, A.ForStmt):
+        if isinstance(stmt.init, A.DeclStmt):
+            scope = scope.child()
+            ev = Evaluator(scope, kernel, diag)
         if stmt.init is not None:
             yield from execute_stmt(stmt.init, scope, kernel, diag)
         while stmt.cond is None or ev.eval(stmt.cond).to_uint():
@@ -192,7 +235,6 @@ def execute_stmt(
         if isinstance(stmt.expr, A.Call) and scope.instance is not None:
             task = scope.instance.tasks.get(stmt.expr.name)
             if task is not None:
-                from .expressions import declared_width, declared_signed
                 locals_ = {}
                 outputs = []
                 for decl, arg in zip(task.args, stmt.expr.args):
@@ -255,6 +297,10 @@ def _signals_for(names: set[str], scope: Scope) -> list[Signal]:
         signal = scope.resolve_signal(name)
         if signal is not None:
             signals.append(signal)
+        else:
+            array = scope.resolve_collection(name)
+            if array is not None:
+                signals.append(array.event)
     return signals
 
 

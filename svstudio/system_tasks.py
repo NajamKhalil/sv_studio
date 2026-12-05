@@ -53,7 +53,7 @@ def format_arg(spec: str, value: Bits) -> str:
         lower = char.lower()
         width = spec[1:-1]
         if lower in ("d", "t"):
-            text = str(number)
+            text = str(value.to_int(signed=isinstance(value, SignedBits))) if lower == "d" else str(number)
         elif lower == "b":
             text = value.text
         elif lower in ("o", "h", "x"):
@@ -196,6 +196,9 @@ def call_system_task(
         if call_expr is not None and call_expr.args:
             arg_expr = call_expr.args[0]
             if isinstance(arg_expr, A.Identifier) and scope.instance is not None:
+                array = scope.resolve_collection(arg_expr.name)
+                if array is not None:
+                    return Bits.from_int(array.size if name == "$size" else array.width * array.size, 32)
                 mem = scope.resolve_memory(arg_expr.name)
                 if mem is not None:
                     return Bits.from_int(mem.width * mem.size, 32)

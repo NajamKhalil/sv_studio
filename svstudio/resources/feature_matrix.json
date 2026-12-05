@@ -98,8 +98,8 @@
         },
         {
           "name": "Dynamic arrays, queues, associative arrays",
-          "status": "missing",
-          "note": "Rejected by audit probe."
+          "status": "partial",
+          "note": "One-dimensional integral-element containers: new/resize/copy, queue methods/bounds/slices, integer/string associative keys and traversal, foreach, NBA writes and change events. 13 runtime regressions; all three container audit probes MATCH. Multidimensional/user-defined types, array ports/routine arguments, advanced methods and DVE container views remain missing. See docs/ARRAYS.md."
         },
         {
           "name": "Structs, unions, enums, typedef",

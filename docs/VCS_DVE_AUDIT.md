@@ -20,11 +20,11 @@ source-side fixes in this session, the same probe suite now reports:
 
 | Targeted probes (source, post-fix) | Count |
 | --- | ---: |
-| Matched the specific expectation | 26 |
-| Rejected required syntax/commands or unsupported format | 14 |
+| Matched the specific expectation | 31 |
+| Rejected required syntax/commands or unsupported format | 11 |
 | Accepted without implementing the requested tool option | 1 |
 | Mismatch / timeout | 0 |
-| Total | 41 |
+| Total | 43 |
 
 The installed Windows binaries were **not rebuilt** during this session; they
 still correspond to the earlier audit behavior until rebuilt/reinstalled.
@@ -35,6 +35,15 @@ expected behavior comes from language semantics, public product documentation
 and explicit debugger/error-reporting requirements. In particular, the
 non-yielding-loop timeout tests debugger robustness, not a claim that every
 VCS zero-time loop automatically terminates.
+
+2026-12-05 container milestone: the formerly rejected `dynamic_array` probe now
+matches after adding allocation, storage and method execution. Added independent
+`queue_operations` and `associative_array` probes, both matching. Thirteen new
+end-to-end regressions cover copies, resizing, queue bounds, associative
+traversal, foreach, invalid operations, NBA capture and change events.
+The full suite now has 92 passing tests. Strict audit still fails for the
+11 rejected major features and one unverified option. Installed evidence
+remains historical; no installed binary rebuild/reference-VCS execution occurred.
 
 ### Reproducible evidence
 
@@ -123,7 +132,7 @@ Status meanings:
 | Signedness, expression sizing and arithmetic | Broken/partial | A08; evaluator does not preserve all context/signed semantics |
 | Packed vectors and selects | Partial | `logic.py`, `expressions.py`; declaration bounds/sizing not established as LRM-compliant |
 | Static unpacked/multidimensional arrays | Broken/missing | A04; parsed dimension does not become storage |
-| Dynamic/associative arrays and queues | Missing | `dynamic_array` probe; no container runtime |
+| Dynamic/associative arrays and queues | Partial | 2026-12-05: allocation/copy/indexing, queue operations, integer/string associative keys/traversal, foreach and change events; 3 audit probes match, 13 runtime regressions. See `docs/ARRAYS.md` for remaining gaps |
 | Structs, unions, enums and typedefs | Missing | `struct_enum` probe |
 | Strings and string methods | Missing/partial | Literal byte vectors; no full SV string datatype/method system |
 | Packages, imports and compilation-unit semantics | Missing | `package_import`; package declarations skipped by parser |
