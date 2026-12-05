@@ -24,7 +24,7 @@
         {
           "name": "Preprocessor macros / `define / `undef",
           "status": "partial",
-          "note": "Object-like macros; limited function-like support."
+          "note": "Object/function-like macros; nested delimiters and quoted arguments, trailing source, simultaneous substitution and malformed-call diagnostics regression-tested. Defaults, token pasting and multiline calls remain incomplete."
         },
         {
           "name": "Includes and conditional compilation",

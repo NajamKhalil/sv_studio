@@ -157,7 +157,7 @@ class Preprocessor:
 
     # ------------------------------------------------------------------ #
     def define_macro(self, rest: str, loc: SourceLocation) -> None:
-        match = re.match(r"([a-zA-Z_][a-zA-Z0-9_$]*)\s*(\(([^)]*)\))?\s*(.*)", rest, re.DOTALL)
+        match = re.match(r"([a-zA-Z_][a-zA-Z0-9_$]*)(\(([^)]*)\))?\s*(.*)", rest, re.DOTALL)
         if not match:
             self.diag.error("malformed `define directive", loc)
             return
@@ -225,7 +225,18 @@ class Preprocessor:
                         consumed = len(name) + 1
                         args: list[str] | None = None
                         if macro.params is not None:
-                            args, consumed = self.read_macro_args(line, i + consumed)
+                            try:
+                                args, end = self.read_macro_args(line, i + consumed)
+                            except ValueError as exc:
+                                self.diag.error(f"macro {name}: {exc}", loc)
+                                out.append(line[i:])
+                                break
+                            consumed = end - i
+                            if not args and len(macro.params) == 1:
+                                args = [""]
+                            if len(args) != len(macro.params):
+                                self.diag.error(
+                                    f"macro {name} expects {len(macro.params)} arguments, got {len(args)}", loc)
                         replacement = self.substitute(macro, args, loc)
                         out.append(self.expand(replacement, loc, depth + 1))
                         i += consumed
@@ -239,19 +250,41 @@ class Preprocessor:
         while pos < len(line) and line[pos].isspace():
             pos += 1
         if pos >= len(line) or line[pos] != "(":
-            return [], pos
-        depth = 0
+            raise ValueError("expected argument list")
+        stack = [")"]
         start = pos + 1
         args: list[str] = []
-        for i in range(pos, len(line)):
-            if line[i] == "(":
-                depth += 1
-            elif line[i] == ")":
-                depth -= 1
-                if depth == 0:
-                    args = [a.strip() for a in line[start:i].split(",")]
+        i = start
+        while i < len(line):
+            char = line[i]
+            if char == '"':
+                i += 1
+                while i < len(line):
+                    if line[i] == "\\":
+                        i += 2
+                        continue
+                    if line[i] == '"':
+                        break
+                    i += 1
+            elif line.startswith("/*", i):
+                end = line.find("*/", i + 2)
+                if end < 0:
+                    raise ValueError("unterminated comment in argument list")
+                i = end + 1
+            elif char in "([{":
+                stack.append({"(": ")", "[": "]", "{": "}"}[char])
+            elif char in ")]}":
+                if char != stack.pop():
+                    raise ValueError("mismatched delimiter in argument list")
+                if not stack:
+                    if args or line[start:i].strip():
+                        args.append(line[start:i].strip())
                     return args, i + 1
-        return [], pos
+            elif char == "," and len(stack) == 1:
+                args.append(line[start:i].strip())
+                start = i + 1
+            i += 1
+        raise ValueError("unterminated argument list")
 
     @staticmethod
     def substitute(macro: Macro, args: list[str] | None, loc: SourceLocation) -> str:
@@ -259,6 +292,8 @@ class Preprocessor:
         if macro.params is None:
             return body
         values = args or []
-        for param, value in zip(macro.params, values):
-            body = re.sub(rf"\b{re.escape(param)}\b", value, body)
-        return body
+        replacements = dict(zip(macro.params, values))
+        # Replace once, token by token: an actual argument containing another
+        # formal's name must not be substituted a second time.
+        pattern = r'"(?:\\.|[^"\\])*"|[a-zA-Z_][a-zA-Z0-9_$]*'
+        return re.sub(pattern, lambda match: replacements.get(match.group(), match.group()), body)

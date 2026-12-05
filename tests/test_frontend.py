@@ -9,12 +9,51 @@ from svstudio.parser import Parser
 from svstudio.preprocessor import Preprocessor
 
 try:
-    from .support import source_files
+    from .support import run_text, source_files
 except ImportError:  # `unittest discover -s tests` loads modules top-level.
-    from support import source_files
+    from support import run_text, source_files
 
 
 class FrontendTests(unittest.TestCase):
+    def test_function_macro_compiles_and_runs_with_trailing_statements(self):
+        _, _, output, code = run_text('''`define ADD(a,b) ((a)+(b))
+module tb;
+initial begin
+  $display("sum=%0d", `ADD(`ADD(1,2),4)); $finish;
+end
+endmodule
+''')
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.strip(), "sum=7")
+
+    def test_macro_nested_arguments_preserve_trailing_source(self):
+        diag = DiagnosticBag()
+        source = '''`define PICK(a,b) a + b
+module m; initial x = `PICK(f(1,2), {3,4}) + 9; endmodule
+'''
+        result = Preprocessor(diag=diag).process_text(source, "nested.sv")
+        self.assertFalse(diag.has_errors())
+        self.assertIn("x = f(1,2) + {3,4} + 9; endmodule", result.text)
+
+    def test_macro_strings_and_simultaneous_substitution(self):
+        source = '''`define PAIR(a,b) a b "a"
+`PAIR(b,"comma,paren)")
+`define CONST (3 + 4)
+`CONST
+'''
+        result = Preprocessor().process_text(source, "strings.sv")
+        self.assertIn('b "comma,paren)" "a"', result.text)
+        self.assertIn("(3 + 4)", result.text)
+
+    def test_macro_invalid_calls_are_source_located(self):
+        for call in ("`F(1)", "`F(1,2", "`F"):
+            with self.subTest(call=call):
+                diag = DiagnosticBag()
+                Preprocessor(diag=diag).process_text("`define F(a,b) a+b\n" + call, "bad.sv")
+                self.assertTrue(diag.has_errors())
+                self.assertEqual(diag.errors[0].location.file, "bad.sv")
+                self.assertEqual(diag.errors[0].location.line, 2)
+
     def test_macro_expansion_and_conditionals(self):
         text = """\
 `define WIDTH 4

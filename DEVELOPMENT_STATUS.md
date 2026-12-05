@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-05.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,28 @@ Last updated: 2026-12-04.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-05 continuation: function-like macro correctness
+
+- Fixed macro invocation offsets that discarded source following inline calls.
+- Argument scanning now handles nested parentheses/brackets/braces and quoted
+  commas/escapes; invalid/missing argument lists and arity are source-diagnosed.
+- Function-like definitions require adjacent `(`; object macros with parenthesized
+  bodies stay object-like. Formal substitution is simultaneous and preserves
+  ordinary quoted strings.
+- Dashboard source and bundled matrix notes updated; macro status remains partial
+  and the existing inventory score is unchanged. That score is an inventory
+  heuristic, not an overall VCS replication measurement.
+- Verification: 63 tests passed, including an end-to-end nested macro simulation;
+  counter example printed count=6 at time=72 with 7 assertion passes, 0 failures.
+  `git diff --check` passed (only Windows line-ending notices).
+- Next: implement source-position-aware `default_nettype`/`resetall` state and
+  enforce it during elaboration; the previously added Parser default_nettype
+  parameter remains unused scaffolding, not directive support.
+- Still outstanding: macro defaults/token pasting/multiline invocations,
+  dashboard frozen audit re-run support, installed rebuild, and deeper
+  force/release conformance (variable release retention/RHS tracking/bit masks).
+  Previous force/release probe passing does not establish complete semantics.
 
 **VCS/DVE audit completed: full compatibility FAILS.** Read
 `docs/VCS_DVE_AUDIT.md` before choosing the next implementation task.
