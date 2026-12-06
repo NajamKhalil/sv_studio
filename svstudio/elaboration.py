@@ -35,6 +35,11 @@ class Instance:
     continuous_assigns: list[A.ContinuousAssign] = field(default_factory=list)
     assertions: list[A.AssertionStmt] = field(default_factory=list)
 
+    typedefs: dict[str, A.TypeSpec] = field(default_factory=dict)
+    enum_values: dict[str, Bits] = field(default_factory=dict)
+    struct_types: dict[str, dict] = field(default_factory=dict)
+    signal_types: dict[str, str] = field(default_factory=dict)
+
     @property
     def root(self) -> "Instance":
         return self.design.top
@@ -250,6 +255,7 @@ class Elaborator:
             instance.params[param.name] = value
 
         flat_items = self.expand_generates(module.items, instance, scope)
+        self.register_types(instance, flat_items, scope)
         for item in flat_items:
             if not isinstance(item, A.ParamDecl):
                 continue
@@ -268,6 +274,89 @@ class Elaborator:
         self.collect_items(instance, flat_items)
         self.connect_ports(instance, module, connections, parent, scope)
         return instance
+
+    def type_layout(self, instance: Instance, spec: A.TypeSpec, scope: Scope) -> dict:
+        from .expressions import declared_signed, declared_width
+        ev = Evaluator(scope)
+        if spec.kind == "user_type":
+            if spec.name not in instance.typedefs:
+                raise ValueError(f"{spec.loc}: unknown typedef {spec.name!r}")
+            return instance.struct_types[spec.name]
+        if spec.kind == "enum":
+            if spec.base_kind not in ("bit", "logic", "reg", "byte", "shortint", "int", "integer", "longint"):
+                raise ValueError(f"{spec.loc}: unsupported enum base {spec.base_kind!r}")
+            width = declared_width(spec.base_kind, spec.base_range, ev)
+            signed = declared_signed(spec.base_kind, spec.base_signed)
+            value = -1
+            values: dict[str, Bits] = {}
+            for member in spec.enum_members:
+                if member.name in instance.enum_values or member.name in values:
+                    raise ValueError(f"{member.loc}: duplicate enum member {member.name}")
+                if member.value is not None:
+                    raw = ev.eval(member.value)
+                    if not raw.is_fully_known:
+                        raise ValueError(f"{member.loc}: enum value must be known")
+                    value = raw.to_int(signed=True)
+                else:
+                    value += 1
+                bits = Bits.from_int(value, width)
+                values[member.name] = bits.as_signed() if signed else bits
+                instance.enum_values[member.name] = values[member.name]
+            return dict(kind="enum", width=width, signed=signed, values=values)
+        if spec.kind in ("struct", "union"):
+            if not spec.packed:
+                raise ValueError(f"{spec.loc}: only packed struct/union is supported")
+            parts = []
+            for member in spec.members:
+                if member.array is not None or member.container:
+                    raise ValueError(f"{member.loc}: unpacked members are not supported")
+                if member.type_name:
+                    nested = self.type_layout(instance, A.TypeSpec(kind="user_type", name=member.type_name), scope)
+                    width = nested["width"]
+                    signed = nested["signed"]
+                elif member.type_spec:
+                    nested = self.type_layout(instance, member.type_spec, scope)
+                    width = nested["width"]
+                    signed = nested["signed"]
+                elif member.kind in ("logic", "reg", "bit", "byte", "shortint", "int", "integer", "longint", "time"):
+                    nested = None
+                    width = declared_width(member.kind, member.range, ev)
+                    signed = declared_signed(member.kind, member.signed)
+                else:
+                    raise ValueError(f"{member.loc}: unsupported packed member type {member.kind!r}")
+                parts.append((member.names[0], width, signed, nested))
+            total = sum(width for _, width, _, _ in parts) if spec.kind == "struct" else max(
+                (width for _, width, _, _ in parts), default=0)
+            if total < 1:
+                raise ValueError(f"{spec.loc}: empty packed {spec.kind}")
+            if spec.kind == "union" and any(width != total for _, width, _, _ in parts):
+                raise ValueError(f"{spec.loc}: packed union members must have equal widths")
+            offset = total
+            fields = {}
+            for name, width, signed, nested in parts:
+                if name in fields:
+                    raise ValueError(f"{spec.loc}: duplicate field {name!r}")
+                offset = offset - width if spec.kind == "struct" else total - width
+                fields[name] = dict(lsb=offset, width=width, signed=signed, nested=nested)
+            return dict(kind=spec.kind, width=total, signed=spec.signed, fields=fields)
+        if spec.kind in ("bit", "logic", "reg", "byte", "shortint", "int", "integer", "longint", "time"):
+            return dict(kind=spec.kind, width=declared_width(spec.kind, spec.range, ev),
+                        signed=declared_signed(spec.kind, spec.signed))
+        raise ValueError(f"{spec.loc}: unsupported typedef type {spec.kind!r}")
+
+    def register_types(self, instance: Instance, items: list[A.ModuleItem], scope: Scope) -> None:
+        for item in items:
+            if isinstance(item, A.Typedef):
+                if item.name in instance.typedefs:
+                    raise ValueError(f"{item.loc}: duplicate typedef {item.name!r}")
+                instance.typedefs[item.name] = item.type_spec
+                layout = self.type_layout(instance, item.type_spec, scope)
+                instance.struct_types[item.name] = layout
+                instance.enum_values.update(layout.get("values", {}))
+            elif isinstance(item, A.Decl) and item.type_spec:
+                layout = self.type_layout(instance, item.type_spec, scope)
+                instance.struct_types.update({name: layout for name in item.names})
+                instance.enum_values.update(layout.get("values", {}))
 
     def create_signals(self, instance: Instance, module: A.ModuleDef, items: list[A.ModuleItem], scope: Scope) -> None:
         declarations: dict[str, A.Decl] = {}
@@ -301,6 +390,8 @@ class Elaborator:
                 if item.kind == "genvar":
                     continue
                 if item.container:
+                    if item.type_name or item.type_spec:
+                        raise ValueError(f"{item.loc}: arrays of user-defined types are not supported")
                     from .expressions import make_collection
                     instance.collections[name] = make_collection(item, Evaluator(scope))
                     continue
@@ -310,8 +401,16 @@ class Elaborator:
                     instance.strings[name] = Evaluator(scope).eval(item.init) if item.init else Bits("0")
                     continue
                 from .expressions import declared_width, declared_signed
-                width = declared_width(item.kind, item.range, Evaluator(scope))
-                signed = declared_signed(item.kind, item.signed)
+                layout = (self.type_layout(instance, A.TypeSpec(kind="user_type", name=item.type_name), scope)
+                          if item.type_name else instance.struct_types.get(name)
+                          if item.type_spec else None)
+                width = layout["width"] if layout else declared_width(item.kind, item.range, Evaluator(scope))
+                signed = layout["signed"] if layout else declared_signed(item.kind, item.signed)
+                if layout:
+                    instance.struct_types[name] = layout
+                    instance.signal_types[name] = item.type_name or name
+                    if item.container or item.array is not None:
+                        raise ValueError(f"{item.loc}: arrays of user-defined types are not supported")
                 if item.array is not None:
                     left = Evaluator(scope).eval(item.array.left).to_uint()
                     right = Evaluator(scope).eval(item.array.right).to_uint()
@@ -319,7 +418,7 @@ class Elaborator:
                         left, right = 0, 0
                     self.add_memory(instance, name, width, left, right)
                     continue
-                self.add_signal(instance, name, width, signed, item.kind, item.init, scope)
+                self.add_signal(instance, name, width, signed, "logic" if layout else item.kind, item.init, scope)
 
         for item in items:
             if isinstance(item, A.Decl) and item.container and item.init is not None:
@@ -364,7 +463,7 @@ class Elaborator:
         # `none must also prevent unresolved references from silently reaching
         # the evaluator's X fallback. These contexts never create implicit nets.
         known = (set(instance.signals) | set(instance.memories) | set(instance.params)
-                 | set(instance.collections) | set(instance.strings)
+                 | set(instance.collections) | set(instance.strings) | set(instance.enum_values)
                  | declared_names(items) | {instance.name, instance.module.name})
 
         def validate(node: Any, names: set[str]) -> None:

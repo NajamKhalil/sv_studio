@@ -53,6 +53,9 @@ Compile options:
   -P, --param NAME=VALUE   Override a top-level parameter
   +incdir+dir1+dir2        Add include search directories
   +define+NAME[=VALUE]     Define preprocessor macros
+  -y <directory>           Search module-name files on demand
+  -v <file>                Search modules in a library source file
+  +libext+.v+.sv           File suffixes for -y (default: .v)
   -timescale <unit>/<prec> Set the default timescale (also `-timescale=...`)
   -sverilog, -full64, -debug_all, -kdb, -ntb, -lca
                            Accepted and ignored for VCS compatibility
@@ -81,6 +84,8 @@ class CliConfig:
     files: list[str] = field(default_factory=list)
     defines: dict[str, str] = field(default_factory=dict)
     include_dirs: list[str] = field(default_factory=list)
+    libraries: list[tuple[str, str]] = field(default_factory=list)
+    libext: list[str] = field(default_factory=list)
     top: str | None = None
     params: dict[str | int, int] = field(default_factory=dict)
     timescale: tuple[int, str, int, str] | None = None
@@ -148,6 +153,13 @@ def _read_filelist(path: str | Path, seen: set[Path] | None = None) -> list[str]
             if not nested_path.is_absolute():
                 nested_path = file.parent / nested_path
             tokens.extend(_read_filelist(nested_path, seen))
+            continue
+        library = re.match(r"^(-y|-v)\s+(.+)$", line)
+        if library:
+            candidate = Path(library.group(2).strip())
+            if not candidate.is_absolute():
+                candidate = file.parent / candidate
+            tokens.extend([library.group(1), str(candidate.resolve())])
             continue
         if (
             not line.startswith("-")
@@ -249,6 +261,14 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.snapshot = token.split("=", 1)[1]
         elif token.startswith("+incdir+"):
             cfg.include_dirs.extend(part for part in token[len("+incdir+") :].split("+") if part)
+        elif token in ("-y", "-v"):
+            cfg.libraries.append((token, next_value(token)))
+        elif token.startswith("+libext+"):
+            extensions = token[len("+libext+") :].split("+")
+            if not extensions or any(not ext.startswith(".") or len(ext) < 2
+                                     or "/" in ext or "\\" in ext for ext in extensions):
+                raise CliError(f"invalid +libext specification: {token}")
+            cfg.libext.extend(extensions)
         elif token.startswith("+define+"):
             for definition in token[len("+define+") :].split("+"):
                 if not definition:
@@ -280,6 +300,8 @@ def compilation_options(cfg: CliConfig) -> CompilationOptions:
         files=list(cfg.files),
         defines=dict(cfg.defines),
         include_dirs=list(cfg.include_dirs),
+        libraries=list(cfg.libraries),
+        extensions=list(cfg.libext),
         top=cfg.top,
         params=dict(cfg.params),
         timescale=cfg.timescale,
@@ -396,6 +418,8 @@ def snapshot_data(cfg: CliConfig) -> dict:
             "files": [str(Path(path).resolve()) for path in cfg.files],
             "defines": cfg.defines,
             "include_dirs": [str(Path(path).resolve()) for path in cfg.include_dirs],
+            "libraries": [[kind, str(Path(path).resolve())] for kind, path in cfg.libraries],
+            "extensions": cfg.libext,
             "top": cfg.top,
             "params": params,
             "timescale": list(cfg.timescale) if cfg.timescale else None,
@@ -424,6 +448,8 @@ def config_from_snapshot(snapshot_path: Path) -> CliConfig:
     cfg.files = list(compile_data.get("files", []))
     cfg.defines = dict(compile_data.get("defines", {}))
     cfg.include_dirs = list(compile_data.get("include_dirs", []))
+    cfg.libraries = [tuple(entry) for entry in compile_data.get("libraries", [])]
+    cfg.libext = list(compile_data.get("extensions", []))
     cfg.top = compile_data.get("top")
     timescale = compile_data.get("timescale")
     if timescale:

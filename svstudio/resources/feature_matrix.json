@@ -53,8 +53,8 @@
         },
         {
           "name": "Library resolution (-y/-v/+libext)",
-          "status": "missing",
-          "note": "Rejected by audit probe."
+          "status": "partial",
+          "note": "On-demand missing-module resolution from -y directories (ordered +libext suffixes) and -v files, recursive lookup, filelist paths and snapshot re-elaboration; 7 CLI regressions and three MATCH audit probes. Configuration/map libraries, cross-unit precedence and complete VCS semantics missing. See docs/LIBRARIES.md."
         },
         {
           "name": "Native compiled executable / object generation",
@@ -103,8 +103,8 @@
         },
         {
           "name": "Structs, unions, enums, typedef",
-          "status": "missing",
-          "note": "Rejected by audit probe."
+          "status": "partial",
+          "note": "Module-scoped integral typedef aliases, enum constants with explicit values, packed structs/unions and nested member access/copy; struct_enum audit MATCH and 7 regressions. Unpacked aggregates, typed arrays/ports/routine arguments, enum methods/type-safety and native DVE type views missing. See docs/USER_TYPES.md."
         },
         {
           "name": "Strings and string methods",

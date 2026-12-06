@@ -31,6 +31,10 @@ Passing the current test suite does not establish VCS compatibility.
 - One-dimensional dynamic arrays, queues and associative arrays: allocation,
   copying, indexing, container methods and `foreach`.
   See [supported array behavior and limitations](docs/ARRAYS.md).
+- Module-scoped integral typedefs, enums, packed structs/unions and member
+  access. See [supported user types and limitations](docs/USER_TYPES.md).
+- On-demand module lookup through `-y`, `-v`, and `+libext` in run/compile
+  and snapshot workflows. See [library resolution limits](docs/LIBRARIES.md).
 - Immediate and clocked concurrent assertions (`|->`, `|=>`, `##N`)
 - System tasks: `$display`, `$write`, `$monitor`, `$finish`, `$time`, `$random`,
   `$test$plusargs`, VCD dump tasks, and more

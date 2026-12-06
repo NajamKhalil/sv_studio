@@ -43,6 +43,8 @@ def execute_stmt(
     if isinstance(stmt, A.DeclStmt):
         for decl in stmt.declarations:
             for name in decl.names:
+                if decl.type_name or decl.type_spec:
+                    raise ValueError(f"{decl.loc}: procedural user-defined type declarations are not yet supported")
                 if decl.container:
                     array = make_collection(decl, ev)
                     scope.collections[name] = array
@@ -295,6 +297,10 @@ def _signals_for(names: set[str], scope: Scope) -> list[Signal]:
     signals: list[Signal] = []
     for name in sorted(names):
         signal = scope.resolve_signal(name)
+        if signal is None and "." in name and scope.instance is not None:
+            root = name.split(".", 1)[0]
+            if root in scope.instance.struct_types:
+                signal = scope.resolve_signal(root)
         if signal is not None:
             signals.append(signal)
         else:

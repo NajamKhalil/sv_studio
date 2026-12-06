@@ -162,7 +162,7 @@ class Lexer:
                 self.advance(len(symbol))
                 self.emit("symbol", symbol, start=start)
                 continue
-            if char in "()[]{};,:.#=+-*/%<>&|!~?@^":
+            if char in "()[]{};,:.#=+-*/%<>&|!~?@^'":
                 self.advance()
                 self.emit("symbol", char, start=start)
                 continue

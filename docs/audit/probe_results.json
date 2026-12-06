@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-05T14:36:25.386601+00:00",
+  "date": "2026-12-06T12:18:12.951545+00:00",
   "runtime": "source checkout",
   "scope": "Targeted audit probes, not exhaustive conformance or VCS differential testing",
   "summary": {
-    "MATCH": 31,
-    "REJECTED": 11,
+    "MATCH": 35,
+    "REJECTED": 9,
     "UNVERIFIED_ACCEPTANCE": 1
   },
   "results": [
@@ -210,7 +210,7 @@
       "returncode": 0,
       "stdout": "",
       "stderr": "",
-      "artifact_text": "$date\n    2026-12-05 19:36:22\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
+      "artifact_text": "$date\n    2026-12-06 17:18:09\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
       "status": "MATCH"
     },
     {
@@ -264,10 +264,10 @@
       "id": "struct_enum",
       "expected": "value=5",
       "source": "module tb;\ntypedef enum {IDLE, BUSY} state_t; typedef struct packed {logic [3:0] a;} word_t; state_t state; word_t word; initial begin state=BUSY; word.a=5; $display(\"value=%0d\",word.a); $finish; end\nendmodule\n",
-      "returncode": 1,
-      "stdout": "tb.sv:2:14: error: expected ';', found '{'\ntb.sv:2:51: error: expected ';', found 'packed'\ntb.sv:2:73: error: unsupported module item '}'\n",
+      "returncode": 0,
+      "stdout": "value=5\n",
       "stderr": "",
-      "status": "REJECTED"
+      "status": "MATCH"
     },
     {
       "id": "dynamic_array",
@@ -360,12 +360,48 @@
         "-y",
         "."
       ],
-      "expected": "DONE",
-      "source": "module tb;\ninitial begin $display(\"DONE\"); $finish; end\nendmodule\n",
-      "returncode": 2,
-      "stdout": "",
-      "stderr": "svstudio: unknown option: -y\n",
-      "status": "REJECTED"
+      "files": {
+        "cell.v": "module cell(output wire o); assign o=1'b1; endmodule"
+      },
+      "expected": "lib=1",
+      "source": "module tb;\nwire o; cell u(o); initial begin #1 $display(\"lib=%b\",o); $finish; end\nendmodule\n",
+      "returncode": 0,
+      "stdout": "lib=1\n",
+      "stderr": "",
+      "status": "MATCH"
+    },
+    {
+      "id": "library_file_cli",
+      "args": [
+        "-v",
+        "library.sv"
+      ],
+      "files": {
+        "library.sv": "module cell(output wire o); assign o=1'b1; endmodule"
+      },
+      "expected": "lib=1",
+      "source": "module tb;\nwire o; cell u(o); initial begin #1 $display(\"lib=%b\",o); $finish; end\nendmodule\n",
+      "returncode": 0,
+      "stdout": "lib=1\n",
+      "stderr": "",
+      "status": "MATCH"
+    },
+    {
+      "id": "library_extension_cli",
+      "args": [
+        "-y",
+        ".",
+        "+libext+.sv"
+      ],
+      "files": {
+        "cell.sv": "module cell(output wire o); assign o=1'b1; endmodule"
+      },
+      "expected": "lib=1",
+      "source": "module tb;\nwire o; cell u(o); initial begin #1 $display(\"lib=%b\",o); $finish; end\nendmodule\n",
+      "returncode": 0,
+      "stdout": "lib=1\n",
+      "stderr": "",
+      "status": "MATCH"
     },
     {
       "id": "xprop_cli",

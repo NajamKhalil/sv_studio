@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-05.
+Last updated: 2026-12-06.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,49 @@ Last updated: 2026-12-05.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-06: on-demand HDL library source resolution
+
+- Implemented PARTIAL `-y <directory>`, `-v <file>`, and ordered
+  `+libext+.sv+.v` module lookup in `svstudio/cli.py` and `compiler.py`.
+  Explicit source modules take precedence; missing dependencies are loaded
+  recursively on demand, with unused directory files left unopened.
+- Relative `-y`/`-v` paths in `-f` filelists resolve from that filelist.
+  `vcs` snapshots store resolved library paths/suffixes for `simv` runtime
+  re-elaboration. Invalid library locations and suffixes are diagnosed.
+- Strengthened the old `library_cli` audit (formerly a no-op acceptance probe)
+  to require an actual library-defined module, and added `-v` and `+libext`
+  probes; all three MATCH. Current strict source audit: **35 MATCH,
+  9 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **45 probes** (strict exit 1
+  expected for remaining product gaps). **106 source tests pass** including
+  seven new CLI library regressions.
+- Matrix Missing → Partial, with limits in `docs/LIBRARIES.md`. No config/map
+  libraries, work libraries, encrypted sources, complete compilation-unit
+  precedence or VCS differential evidence. Installed Windows binaries were
+  not rebuilt; source-side evidence only.
+- Next: expand library semantics and error handling, then test against a
+  licensed VCS release when available; other queued language and DVE gaps
+  remain. Regenerate root status after metadata changes.
+
+### 2026-12-06: module-scoped user-defined integral types
+
+- Implemented a PARTIAL enum/typedef/packed struct/packed union subset.
+  Module-scoped integral typedef aliases and enum constants (explicit values
+  and implicit increments); packed member layouts, reads/writes, nested member
+  traversal, whole aggregate copy, and combinational field sensitivity.
+- `struct_enum` audit changed REJECTED → MATCH; source audit now **32 MATCH,
+  10 REJECTED, 1 UNVERIFIED_ACCEPTANCE** (43 probes). Strict exit 1 remains
+  expected for the remaining gaps. Added 7 end-to-end regressions.
+- Fixed a prior container-milestone lexer regression: assignment patterns
+  (`'{...}`) now tokenize; full suite **99 tests passed**. Installed Windows
+  binaries were not rebuilt or independently audited.
+- Feature inventory changed Missing → Partial; limitations in
+  `docs/USER_TYPES.md`. Not yet supported: unpacked/tagged aggregates, typed
+  arrays/ports/routine arguments, procedural typed declarations, enum methods,
+  enum assignment/cast restrictions, full assignment patterns, DVE type views.
+- Next: broaden typing across ports/procedural scopes and arrays, implement
+  enum methods and type checking, then add reference-VCS differential checks.
+  Previously queued macro defaults/token pasting and other parity gaps remain.
 
 ### 2026-12-05: dynamic arrays, queues and associative arrays
 

@@ -57,6 +57,7 @@ class Parser:
         self.diag = diag if diag is not None else DiagnosticBag()
         self.default_nettype = default_nettype
         self.pos = 0
+        self.typedef_names: set[str] = set()
 
     # ------------------------------------------------------------------ #
     # Token helpers
@@ -148,6 +149,7 @@ class Parser:
     # ------------------------------------------------------------------ #
     def parse_module(self) -> A.ModuleDef:
         start = self.expect("module")
+        self.typedef_names = set()
         name = self.expect_ident().text
         params: list[A.ParamDecl] = []
         ports: list[A.Port] = []
@@ -238,11 +240,27 @@ class Parser:
     # ------------------------------------------------------------------ #
     # Module items
     # ------------------------------------------------------------------ #
+    def parse_typedef(self) -> A.Typedef:
+        start = self.expect("typedef")
+        if self.at("struct") or self.at("union"):
+            spec = self.parse_struct_union_spec()
+        elif self.at("enum"):
+            spec = self.parse_enum_spec()
+        else:
+            kind, range_, signed, type_name, _ = self.parse_data_type()
+            spec = A.TypeSpec(kind=kind or "logic", range=range_, signed=signed, name=type_name)
+        name = self.expect_ident().text
+        self.expect(";")
+        self.typedef_names.add(name)
+        return A.Typedef(type_spec=spec, name=name, loc=start.loc)
+
     def parse_module_item(self) -> list[A.ModuleItem]:
         token = self.peek()
+        if token.text == "typedef":
+            return [self.parse_typedef()]
         if token.text in ("parameter", "localparam"):
             return self.parse_parameter_declaration()
-        if token.text in NET_TYPES or token.text in DECL_MODIFIERS:
+        if self.starts_type():
             return self.parse_net_declaration()
         if token.text == "assign":
             return [self.parse_continuous_assign()]
@@ -326,18 +344,105 @@ class Parser:
         self.expect(";")
         return result
 
-    def parse_type_qualifiers(self) -> tuple[str, A.Range | None, bool]:
-        kind = ""
+    def starts_type(self, offset: int = 0) -> bool:
+        token = self.peek(offset)
+        if token.text in NET_TYPES or token.text in DECL_MODIFIERS or token.text in ("struct", "union", "enum"):
+            return True
+        if token.text not in self.typedef_names:
+            return False
+        look = offset + 1
+        while self.peek(look).text in ("signed", "unsigned"):
+            look += 1
+        if self.peek(look).text == "[":
+            depth = 0
+            while self.peek(look).kind != "eof":
+                if self.peek(look).text == "[":
+                    depth += 1
+                elif self.peek(look).text == "]":
+                    depth -= 1
+                    look += 1
+                    if depth == 0:
+                        break
+                look += 1
+        return self.peek(look).kind in ("ident", "keyword")
+
+    def parse_enum_spec(self) -> A.TypeSpec:
+        start = self.expect("enum")
+        base_kind, base_range, base_signed = "int", None, False
+        if not self.at("{"):
+            base_kind, base_range, base_signed, _, _ = self.parse_data_type()
+            if not base_kind:
+                base_kind = "int"
+        self.expect("{")
+        members: list[A.EnumMember] = []
+        while not self.at("}") and self.peek().kind != "eof":
+            name = self.expect_ident().text
+            value = self.parse_expression() if self.accept("=") else None
+            members.append(A.EnumMember(name=name, value=value, loc=start.loc))
+            if not self.accept(","):
+                break
+        self.expect("}")
+        return A.TypeSpec(kind="enum", base_kind=base_kind, base_range=base_range,
+                          base_signed=base_signed, enum_members=members, packed=True)
+
+    def parse_struct_union_spec(self) -> A.TypeSpec:
+        start = self.advance()
+        kind = start.text
+        packed = self.accept("packed") is not None
+        if not packed:
+            raise ParseError("unpacked struct/union is not supported", start)
+        self.accept("signed")
+        self.accept("unsigned")
+        self.expect("{")
+        members: list[A.Decl] = []
+        while not self.at("}") and self.peek().kind != "eof":
+            member_kind, member_range, member_signed, type_name, type_spec = self.parse_data_type()
+            while True:
+                mname = self.expect_ident().text
+                array = self.parse_range_opt()
+                if array is not None:
+                    raise ParseError("unpacked struct/union members are not supported", start)
+                members.append(A.Decl(kind=member_kind or "logic", names=[mname], range=member_range,
+                                      signed=member_signed, array=array, loc=start.loc,
+                                      type_name=type_name, type_spec=type_spec))
+                if not self.accept(","):
+                    break
+            self.expect(";")
+        self.expect("}")
+        return A.TypeSpec(kind=kind, members=members, packed=packed)
+
+    def parse_data_type(self):
         signed = False
-        while self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
-            token = self.advance()
-            if token.text in NET_TYPES:
-                kind = token.text
-            elif token.text == "signed":
-                signed = True
-            elif token.text == "unsigned":
-                signed = False
+        type_spec = None
+        type_name = ""
+        if self.at("struct") or self.at("union"):
+            type_spec = self.parse_struct_union_spec()
+            kind = type_spec.kind
+        elif self.at("enum"):
+            type_spec = self.parse_enum_spec()
+            kind = "enum"
+        elif self.peek().text in self.typedef_names and not self.at_any(NET_TYPES):
+            type_name = self.advance().text
+            kind = "user_type"
+            while self.at("signed") or self.at("unsigned"):
+                signed = self.advance().text == "signed"
+        else:
+            kind = ""
+            while self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
+                token = self.advance()
+                if token.text in NET_TYPES:
+                    kind = token.text
+                elif token.text == "signed":
+                    signed = True
+                elif token.text == "unsigned":
+                    signed = False
         range_ = self.parse_range_opt()
+        if type_spec is not None and range_ is not None:
+            raise ParseError("packed dimensions after a composite type are not supported", self.peek())
+        return kind, range_, signed, type_name, type_spec
+
+    def parse_type_qualifiers(self) -> tuple[str, A.Range | None, bool]:
+        kind, range_, signed, _, _ = self.parse_data_type()
         return kind, range_, signed
 
     def parse_range_opt(self) -> A.Range | None:
@@ -357,7 +462,7 @@ class Parser:
 
     def parse_net_declaration(self) -> list[A.ModuleItem]:
         start = self.peek()
-        kind, range_, signed = self.parse_type_qualifiers()
+        kind, range_, signed, type_name, type_spec = self.parse_data_type()
         declarations = []
         while True:
             name = self.expect_ident().text
@@ -385,7 +490,8 @@ class Parser:
             init = self.parse_expression() if self.accept("=") else None
             declarations.append(A.Decl(kind=kind or "wire", names=[name], range=range_,
                                        signed=signed, init=init, array=array, loc=start.loc,
-                                       container=container, index_kind=index_kind, bound=bound))
+                                       container=container, index_kind=index_kind, bound=bound,
+                                       type_name=type_name, type_spec=type_spec))
             if not self.accept(","):
                 break
         self.expect(";")
@@ -601,7 +707,7 @@ class Parser:
     # ------------------------------------------------------------------ #
     def parse_statement(self, require_semicolon: bool = True) -> A.Stmt:
         token = self.peek()
-        if token.text in NET_TYPES or token.text in DECL_MODIFIERS:
+        if self.starts_type():
             return A.DeclStmt(declarations=self.parse_net_declaration(), loc=token.loc)
         if token.text == "foreach":
             self.advance()

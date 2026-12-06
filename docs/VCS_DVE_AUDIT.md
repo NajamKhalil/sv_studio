@@ -20,11 +20,11 @@ source-side fixes in this session, the same probe suite now reports:
 
 | Targeted probes (source, post-fix) | Count |
 | --- | ---: |
-| Matched the specific expectation | 31 |
-| Rejected required syntax/commands or unsupported format | 11 |
+| Matched the specific expectation | 35 |
+| Rejected required syntax/commands or unsupported format | 9 |
 | Accepted without implementing the requested tool option | 1 |
 | Mismatch / timeout | 0 |
-| Total | 43 |
+| Total | 45 |
 
 The installed Windows binaries were **not rebuilt** during this session; they
 still correspond to the earlier audit behavior until rebuilt/reinstalled.
@@ -44,6 +44,19 @@ traversal, foreach, invalid operations, NBA capture and change events.
 The full suite now has 92 passing tests. Strict audit still fails for the
 11 rejected major features and one unverified option. Installed evidence
 remains historical; no installed binary rebuild/reference-VCS execution occurred.
+
+2026-12-06 source milestone: `struct_enum` now MATCH after adding a
+module-scoped integral typedef/enum/packed struct/union subset. Seven new
+end-to-end type regressions bring the source suite to 99 passing tests.
+Current strict source audit: 32 MATCH, 10 REJECTED, 1 UNVERIFIED_ACCEPTANCE;
+strict exit 1 remains expected. This does not update historical installed
+binary evidence or establish complete type conformance.
+
+2026-12-06 library milestone: strengthened `library_cli` to require actual
+module resolution, and added `library_file_cli` and `library_extension_cli`.
+All three MATCH. Source suite: 106 passing tests (7 library CLI regressions).
+Strict source audit: 35 MATCH, 9 REJECTED, 1 UNVERIFIED_ACCEPTANCE (45
+probes). No installed binary rebuild or licensed VCS differential run.
 
 ### Reproducible evidence
 
@@ -124,7 +137,7 @@ Status meanings:
 | Filelists and nested lists | Partial | `cli.py:_read_filelist`; whole-line tokenization and merged `-f`/`-F` semantics |
 | Modules, ports, parameters and hierarchy | Partial | `elaboration.py`; existing counter regression |
 | Multiple root modules and config/library binding | Missing/partial | `select_top` picks one candidate; no config/library resolver |
-| Library directories/files (`-y`, `-v`, `+libext`) | Missing | `library_cli`; compiler's library-related fields are not implemented as resolution |
+| Library directories/files (`-y`, `-v`, `+libext`) | Partial | On-demand recursive resolution; 3 matching probes and 7 CLI regressions. See `docs/LIBRARIES.md` for unsupported library semantics |
 | Native C/object/executable generation | Missing | JSON source/options snapshots and Python/frozen-runtime launchers |
 | Incremental/partition/distributed compilation | Missing | `-Mupdate` ignored; no native compilation cache or worker pipeline |
 | Four-state defaults and two-state coercion | Broken | A03 |
@@ -133,7 +146,7 @@ Status meanings:
 | Packed vectors and selects | Partial | `logic.py`, `expressions.py`; declaration bounds/sizing not established as LRM-compliant |
 | Static unpacked/multidimensional arrays | Broken/missing | A04; parsed dimension does not become storage |
 | Dynamic/associative arrays and queues | Partial | 2026-12-05: allocation/copy/indexing, queue operations, integer/string associative keys/traversal, foreach and change events; 3 audit probes match, 13 runtime regressions. See `docs/ARRAYS.md` for remaining gaps |
-| Structs, unions, enums and typedefs | Missing | `struct_enum` probe |
+| Structs, unions, enums and typedefs | Partial | `struct_enum` probe MATCH; module-scoped integral typedefs, enums and packed aggregates; remaining limitations in `docs/USER_TYPES.md` |
 | Strings and string methods | Missing/partial | Literal byte vectors; no full SV string datatype/method system |
 | Packages, imports and compilation-unit semantics | Missing | `package_import`; package declarations skipped by parser |
 | Interfaces, modports, virtual interfaces | Missing | `interface`; no AST/runtime support |

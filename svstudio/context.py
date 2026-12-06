@@ -167,6 +167,8 @@ class Scope:
         if self.instance is not None:
             if name in self.instance.strings:
                 return self.instance.strings[name]
+            if name in self.instance.enum_values:
+                return self.instance.enum_values[name]
             return self.instance.params.get(name)
         return None
 

@@ -286,6 +286,8 @@ class Decl(ModuleItem):
     container: str = ""
     index_kind: str = ""
     bound: Expr | None = None
+    type_name: str = ""
+    type_spec: "TypeSpec | None" = None
 
 
 @dataclass
@@ -295,6 +297,32 @@ class ParamDecl(ModuleItem):
     range: Range | None = None
     signed: bool = False
     kind: str = "parameter"
+
+
+@dataclass
+class EnumMember(Node):
+    name: str = ""
+    value: Expr | None = None
+
+
+@dataclass
+class TypeSpec(Node):
+    kind: str = ""  # enum | struct | union | alias
+    name: str = ""  # referenced typedef name for alias
+    range: Range | None = None
+    signed: bool = False
+    packed: bool = False
+    base_kind: str = "int"
+    base_range: Range | None = None
+    base_signed: bool = False
+    members: list["Decl"] = field(default_factory=list)
+    enum_members: list[EnumMember] = field(default_factory=list)
+
+
+@dataclass
+class Typedef(ModuleItem):
+    type_spec: TypeSpec | None = None
+    name: str = ""
 
 
 @dataclass

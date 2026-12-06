@@ -80,6 +80,26 @@ def slice_positions(left: int, right: int, mode: str, base_width: int) -> tuple[
     raise ValueError(f"unknown slice mode {mode!r}")
 
 
+def packed_field(scope: Scope, name: str):
+    """Return storage and bit offset for a packed aggregate member path."""
+    root, sep, path = name.partition(".")
+    if not sep or scope.instance is None:
+        return None
+    layout = scope.instance.struct_types.get(root)
+    signal = scope.resolve_signal(root)
+    if layout is None or signal is None or "fields" not in layout:
+        return None
+    offset = 0
+    field = None
+    for part in path.split("."):
+        field = layout.get("fields", {}).get(part)
+        if field is None:
+            raise ValueError(f"unknown packed field {name!r}")
+        offset += field["lsb"]
+        layout = field.get("nested") or {}
+    return signal, offset, field
+
+
 class Evaluator:
     """Evaluate AST expressions in a scope."""
 
@@ -142,6 +162,12 @@ class Evaluator:
             array = self.scope.resolve_collection(expr.name)
             if array is not None:
                 return array.snapshot()
+            field = packed_field(self.scope, expr.name)
+            if field:
+                signal, offset, info = field
+                value = Bits(signal.value.text[signal.width - offset - info["width"]:
+                                               signal.width - offset])
+                return value.as_signed() if info["signed"] else value
             value = self.scope.resolve_value(expr.name)
             if value is None:
                 mem = self.scope.resolve_memory(expr.name)
@@ -444,6 +470,21 @@ def write_lvalue(
 ) -> None:
     """Assign *value* to an lvalue expression."""
     if isinstance(target, A.Identifier):
+        field = packed_field(scope, target.name)
+        if field:
+            signal, offset, info = field
+            if not isinstance(value, Bits):
+                raise ValueError(f"{target.loc}: packed field requires integral value")
+            normalized = value.resize(info["width"], info["signed"])
+            def update():
+                text = list(signal.value.text)
+                text[signal.width - offset - info["width"]:signal.width - offset] = list(normalized.text)
+                signal.drive(id(driver), Bits("".join(text)))
+            if blocking or kernel is None:
+                update()
+            else:
+                kernel.schedule_nba(update)
+            return
         array = scope.resolve_collection(target.name)
         if array is not None:
             if blocking or kernel is None:
@@ -539,6 +580,9 @@ def write_lvalue(
 
 def lvalue_width(target: A.Expr, scope: Scope, kernel: "Kernel | None") -> int:
     if isinstance(target, A.Identifier):
+        field = packed_field(scope, target.name)
+        if field:
+            return field[2]["width"]
         local = scope.find_local(target.name)
         if local is not None:
             return local.width

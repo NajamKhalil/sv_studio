@@ -20,6 +20,7 @@ class CompilationOptions:
     include_dirs: list[str] = field(default_factory=list)
     lib_dirs: list[str] = field(default_factory=list)
     extensions: list[str] = field(default_factory=list)
+    libraries: list[tuple[str, str]] = field(default_factory=list)
     top: str | None = None
     params: dict[str | int, int] = field(default_factory=dict)
     timescale: tuple[int, str, int, str] | None = None
@@ -52,6 +53,8 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
         source.timescale = source.modules[0].timescale if source.modules else None
         sources.append(source)
     diag.raise_if_errors()
+    resolve_libraries(options, sources, raw, diag)
+    diag.raise_if_errors()
     elaborator = Elaborator(
         sources,
         top=options.top,
@@ -66,6 +69,80 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
         raise DiagnosticError(diag.errors) from exc
     diag.raise_if_errors()
     return Compilation(sources=sources, design=design, diag=diag, raw_sources=raw, options=options)
+
+
+def resolve_libraries(options: CompilationOptions, sources: list[A.SourceFile],
+                      raw: dict[str, list[str]], diag: DiagnosticBag) -> None:
+    """Load only library modules required by the explicit source graph."""
+    libraries = list(options.libraries) + [("-y", path) for path in options.lib_dirs]
+    if not libraries:
+        return
+    extensions = options.extensions or [".v"]
+    for extension in extensions:
+        if not extension.startswith(".") or any(c in extension for c in "/\\"):
+            diag.error(f"invalid library extension: {extension!r}")
+    for kind, filename in libraries:
+        path = Path(filename)
+        if kind == "-y" and not path.is_dir():
+            diag.error(f"library directory not found: {filename}")
+        elif kind == "-v" and not path.is_file():
+            diag.error(f"library source file not found: {filename}")
+    diag.raise_if_errors()
+    loaded = {module.name for source in sources for module in source.modules}
+    cache: dict[Path, A.SourceFile] = {}
+
+    def dependencies(item: A.Node):
+        if isinstance(item, A.InstanceDecl):
+            yield item.module
+        elif isinstance(item, A.GenerateDecl):
+            for child in (*item.items, *item.else_items):
+                yield from dependencies(child)
+
+    def candidates(name: str):
+        for kind, filename in libraries:
+            path = Path(filename)
+            if kind == "-v":
+                yield path
+            elif kind == "-y":
+                for ext in extensions:
+                    yield path / (name + ext)
+
+    while True:
+        needed = ([options.top] if options.top and options.top not in loaded else [])
+        needed += [dep for source in sources for module in source.modules
+                   for item in module.items for dep in dependencies(item)
+                   if dep not in loaded and dep not in needed]
+        if not needed:
+            break
+        progress = False
+        for name in needed:
+            for candidate in candidates(name):
+                if not candidate.is_file():
+                    continue
+                path = candidate.resolve()
+                if path not in cache:
+                    library_diag = DiagnosticBag()
+                    preprocessor = Preprocessor(defines=options.defines,
+                                                include_dirs=options.include_dirs, diag=library_diag)
+                    processed = preprocessor.process(path)
+                    tokens = Lexer(processed.text, str(path), library_diag, processed.line_map,
+                                   processed.nettypes, processed.timescale_map).tokenize()
+                    cache[path] = Parser(tokens, library_diag).parse_source(str(path))
+                    if library_diag.has_errors():
+                        diag.items.extend(library_diag.items)
+                        diag.raise_if_errors()
+                source = cache[path]
+                match = next((module for module in source.modules if module.name == name), None)
+                if match is None:
+                    continue
+                sources.append(A.SourceFile(filename=str(path), modules=[match],
+                                            timescale=match.timescale, loc=source.loc))
+                raw[str(path)] = read_source_lines(path)
+                loaded.add(name)
+                progress = True
+                break
+        if not progress:
+            break
 
 
 def expand_filelist(path: str | Path, diag: DiagnosticBag | None = None) -> list[str]:
