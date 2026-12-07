@@ -44,6 +44,16 @@ def execute_stmt(
         for decl in stmt.declarations:
             for name in decl.names:
                 if decl.type_name or decl.type_spec:
+                    if decl.kind == "class" and decl.type_name in scope.instance.design.classes:
+                        scope.object_types[name] = decl.type_name
+                        scope.objects[name] = None
+                        if decl.init is not None:
+                            from .objects import new_object
+                            value = (new_object(decl.type_name, scope)
+                                     if isinstance(decl.init, A.NewObject) else ev.eval(decl.init))
+                            write_lvalue(A.Identifier(name=name, loc=decl.loc), value,
+                                         scope, kernel, driver=decl)
+                        continue
                     raise ValueError(f"{decl.loc}: procedural user-defined type declarations are not yet supported")
                 if decl.container:
                     array = make_collection(decl, ev)
@@ -128,7 +138,15 @@ def execute_stmt(
 
     if isinstance(stmt, A.Assign):
         array = scope.resolve_collection(stmt.target.name) if isinstance(stmt.target, A.Identifier) else None
-        value = ev.array_value(stmt.value) if array is not None else ev.eval(stmt.value)
+        if isinstance(stmt.value, A.NewObject):
+            slot = (scope.object_slot(stmt.target.name)
+                    if isinstance(stmt.target, A.Identifier) else None)
+            if slot is None:
+                raise ValueError(f"{stmt.loc}: new requires a class handle target")
+            from .objects import new_object
+            value = new_object(slot[1], scope)
+        else:
+            value = ev.array_value(stmt.value) if array is not None else ev.eval(stmt.value)
         if stmt.delay is not None and kernel is not None:
             yield DelayWait(kernel.delay_to_fs(ev.eval(stmt.delay)))
         write_lvalue(stmt.target, value, scope, kernel, driver=stmt, blocking=stmt.blocking)

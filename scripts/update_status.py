@@ -84,7 +84,8 @@ summary {{ cursor:pointer; font-weight:600 }}
 partial = 0.5, broken = 0.25, missing / no-op / unverified = 0.</p>
 <nav><a href="README.md">README</a><a href="DEVELOPMENT_STATUS.md">Development handoff</a>
 <a href="docs/PROJECT_LAYOUT.md">Folder guide</a><a href="docs/INSTALL.md">Installation</a>
-<a href="docs/VCS_DVE_AUDIT.md">Compatibility audit</a></nav>
+<a href="docs/VCS_DVE_AUDIT.md">Compatibility audit</a>
+<a href="docs/DVE_UI_REFERENCE.md">DVE UI reference and gaps</a></nav>
 <p><small>Generated from the feature matrix, handoff and recorded audit evidence.
 With the development watcher running, edits regenerate this file within one second.
 This page reloads every 30 seconds. Installed binary status is recorded in the handoff.</small></p>

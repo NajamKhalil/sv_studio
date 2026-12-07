@@ -99,6 +99,16 @@ class NewArray(Expr):
 
 
 @dataclass
+class NewObject(Expr):
+    pass
+
+
+@dataclass
+class NullObject(Expr):
+    pass
+
+
+@dataclass
 class ArrayLiteral(Expr):
     items: list[Expr] = field(default_factory=list)
 
@@ -357,6 +367,7 @@ class FunctionDecl(ModuleItem):
     return_kind: str = "logic"
     signed: bool = False
     automatic: bool = False
+    virtual: bool = False
 
 
 @dataclass
@@ -391,18 +402,42 @@ class EmptyItem(ModuleItem):
 
 
 @dataclass
+class ImportDecl(Node):
+    package: str = ""
+    member: str = "*"
+
+
+@dataclass
+class PackageDef(Node):
+    name: str = ""
+    params: list[ParamDecl] = field(default_factory=list)
+
+
+@dataclass
+class ClassDef(Node):
+    name: str = ""
+    base: str = ""
+    fields: list[Decl] = field(default_factory=list)
+    methods: list[FunctionDecl] = field(default_factory=list)
+
+
+@dataclass
 class ModuleDef(Node):
     name: str = ""
+    kind: str = "module"
     params: list[ParamDecl] = field(default_factory=list)
     ports: list[Port] = field(default_factory=list)
     items: list[ModuleItem] = field(default_factory=list)
     timescale: tuple[int, str, int, str] | None = None
+    imports: list[ImportDecl] = field(default_factory=list)
 
 
 @dataclass
 class SourceFile(Node):
     filename: str = ""
     modules: list[ModuleDef] = field(default_factory=list)
+    packages: list[PackageDef] = field(default_factory=list)
+    classes: list[ClassDef] = field(default_factory=list)
     timescale: tuple[int, str, int, str] | None = None
 
 

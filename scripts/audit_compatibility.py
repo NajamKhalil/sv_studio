@@ -71,6 +71,8 @@ CASES = [
     dict(id="interface", source='interface bus_if; logic a; endinterface\nmodule tb; bus_if b(); initial begin b.a=1; $display("a=%b",b.a); $finish; end endmodule',
          expected="a=1"),
     dict(id="class_randomization", source='class packet; rand bit [7:0] value; constraint c {value==7;} endclass\nmodule tb; packet p; initial begin p=new; if(p.randomize()) $display("value=%0d",p.value); $finish; end endmodule',
+          expected="value=7"),
+    dict(id="class_handles_virtual", source='class Base; int n; virtual function int get(); return n; endfunction endclass\nclass Child extends Base; function int get(); return n+1; endfunction endclass\nmodule tb; Base b; Child c; initial begin c=new(); c.n=6; b=c; $display("value=%0d",b.get()); $finish; end endmodule',
          expected="value=7"),
     dict(id="struct_enum", body='typedef enum {IDLE, BUSY} state_t; typedef struct packed {logic [3:0] a;} word_t; state_t state; word_t word; initial begin state=BUSY; word.a=5; $display("value=%0d",word.a); $finish; end',
          expected="value=5"),

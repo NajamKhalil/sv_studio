@@ -33,8 +33,22 @@ Passing the current test suite does not establish VCS compatibility.
   See [supported array behavior and limitations](docs/ARRAYS.md).
 - Module-scoped integral typedefs, enums, packed structs/unions and member
   access. See [supported user types and limitations](docs/USER_TYPES.md).
+- Constant-only packages, qualified constants, module imports and file-local
+  compilation-unit imports. See [package limitations](docs/PACKAGES.md).
+- Simple interface instances with hierarchical signal access and processes;
+  modports and virtual interfaces remain unsupported.
+  See [interface limitations](docs/INTERFACES.md).
+- Basic class handles, integral fields, inheritance and virtual method
+  dispatch. No constrained randomization or UVM.
+  See [class limitations](docs/CLASSES.md).
 - On-demand module lookup through `-y`, `-v`, and `+libext` in run/compile
   and snapshot workflows. See [library resolution limits](docs/LIBRARIES.md).
+- Opt-in `--native` compilation of a checked two-state subset into a real C
+  object and standalone executable (external compiler required). `-Mupdate`
+  reuses verified native objects/link output; `--native-partition` separates
+  supported `initial` processes into object files. HDL parsing remains
+  non-incremental; distributed compilation is not supported.
+  See [native compilation limits](docs/NATIVE_COMPILATION.md).
 - Immediate and clocked concurrent assertions (`|->`, `|=>`, `##N`)
 - System tasks: `$display`, `$write`, `$monitor`, `$finish`, `$time`, `$random`,
   `$test$plusargs`, VCD dump tasks, and more
@@ -374,8 +388,8 @@ The parser and elaborator currently cover:
 This is an alpha implementation. Notable gaps include:
 
 - No synthesis, linting, or formal verification
-- Interfaces, classes, UVM, constrained randomization, and most advanced SVA
-  are not implemented
+- Full interfaces and class semantics, UVM, constrained randomization, and
+  most advanced SVA are not implemented
 - Real/floating-point arithmetic is approximated with integer vectors
 - Generate `case` and unresolved branch labels are simplified
 - Multiple drivers on variables are not diagnosed like a commercial LRM tool

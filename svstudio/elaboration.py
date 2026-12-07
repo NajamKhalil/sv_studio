@@ -28,6 +28,9 @@ class Instance:
     collections: dict[str, Collection] = field(default_factory=dict)
     strings: dict[str, Bits] = field(default_factory=dict)
     params: dict[str, Bits] = field(default_factory=dict)
+    objects: dict[str, "ClassObject | None"] = field(default_factory=dict)
+    object_types: dict[str, str] = field(default_factory=dict)
+    imported_values: dict[str, Bits] = field(default_factory=dict)
     children: dict[str, "Instance"] = field(default_factory=dict)
     functions: dict[str, A.FunctionDecl] = field(default_factory=dict)
     tasks: dict[str, A.TaskDecl] = field(default_factory=dict)
@@ -57,6 +60,8 @@ class Design:
     time_unit: str
     time_precision: str
     time_unit_multiplier: int = 1
+    package_constants: dict[str, dict[str, Bits]] = field(default_factory=dict)
+    classes: dict[str, A.ClassDef] = field(default_factory=dict)
 
     def signal_by_path(self, path: str) -> Signal | None:
         parts = [part for part in path.replace("$root.", "").split(".") if part]
@@ -173,12 +178,40 @@ class Elaborator:
 
     # ------------------------------------------------------------------ #
     def elaborate(self) -> Design:
+        package_defs: dict[str, A.PackageDef] = {}
+        classes: dict[str, A.ClassDef] = {}
         for source in self.sources:
+            for cls in source.classes:
+                if cls.name in classes:
+                    self.diag.error(f"duplicate class {cls.name!r}", cls.loc)
+                else:
+                    classes[cls.name] = cls
+            for package in source.packages:
+                if package.name in package_defs:
+                    self.diag.error(f"duplicate package {package.name!r}", package.loc)
+                else:
+                    package_defs[package.name] = package
             for module in source.modules:
                 if module.name in self.modules:
                     self.diag.warning(f"duplicate module definition {module.name!r} ignored", module.loc)
                 else:
                     self.modules[module.name] = module
+        for name, cls in classes.items():
+            if cls.base and cls.base not in classes:
+                self.diag.error(f"class {name!r} extends unknown class {cls.base!r}", cls.loc)
+            seen = {name}
+            base = cls.base
+            while base in classes and base not in seen:
+                seen.add(base)
+                base = classes[base].base
+            if base in seen:
+                self.diag.error(f"inheritance cycle involving class {name!r}", cls.loc)
+            for decl in cls.fields:
+                if decl.kind not in ("bit", "logic", "reg", "byte", "shortint",
+                                     "int", "integer", "longint", "time") or (
+                        decl.array is not None or decl.container or decl.type_name or decl.type_spec):
+                    self.diag.error("only integral scalar/vector class fields are supported", decl.loc)
+        self.diag.raise_if_errors()
         if not self.modules:
             self.diag.error("no modules found in the source files")
             raise ValueError("no modules found")
@@ -186,6 +219,9 @@ class Elaborator:
         if top_name not in self.modules:
             self.diag.error(f"top module {top_name!r} was not found")
             raise ValueError(f"top module {top_name!r} was not found")
+        if self.modules[top_name].kind == "interface":
+            self.diag.error(f"top {top_name!r} is an interface, not a module")
+            raise ValueError(f"top {top_name!r} is an interface")
         timescale = self.timescale or self.modules[top_name].timescale or DEFAULT_TIMESCALE
         self.design_timescale = timescale
         design = Design(
@@ -196,7 +232,36 @@ class Elaborator:
             time_unit=timescale[1],
             time_precision=timescale[3],
             time_unit_multiplier=timescale[0],
+            classes=classes,
         )
+        for name, package in package_defs.items():
+            values: dict[str, Bits] = {}
+            for param in package.params:
+                if param.name in values:
+                    self.diag.error(f"duplicate package constant {name}::{param.name}", param.loc)
+                    continue
+                value = Evaluator(Scope(locals_=values)).eval(param.expr)
+                if not value.is_fully_known:
+                    self.diag.error(f"package constant {name}::{param.name} must be known", param.loc)
+                    continue
+                if param.range is not None:
+                    width = Evaluator(Scope(locals_=values)).eval_range(param.range)
+                    value = value.resize(width, param.signed)
+                elif param.signed:
+                    value = value.as_signed()
+                values[param.name] = value
+            design.package_constants[name] = values
+        self.diag.raise_if_errors()
+        for module in self.modules.values():
+            def validate_package_reference(ident: A.Identifier) -> A.Identifier:
+                if "::" in ident.name:
+                    package, _, member = ident.name.partition("::")
+                    if member not in design.package_constants.get(package, {}):
+                        self.diag.error(f"unknown package constant {ident.name!r}", ident.loc)
+                return ident
+
+            transform_ast([module.params, module.items], validate_package_reference)
+        self.diag.raise_if_errors()
         top = self.create_instance(self.modules[top_name], top_name, None, "", design,
                                    self.param_overrides, [])
         design.top = top
@@ -211,9 +276,12 @@ class Elaborator:
             for item in module.items:
                 if isinstance(item, A.InstanceDecl):
                     instantiated.add(item.module)
-        candidates = [name for name in self.modules if name not in instantiated]
+        candidates = [name for name, module in self.modules.items()
+                      if module.kind == "module" and name not in instantiated]
         if not candidates:
-            candidates = list(self.modules)
+            candidates = [name for name, module in self.modules.items() if module.kind == "module"]
+        if not candidates:
+            raise ValueError("no top module found (interfaces cannot be top modules)")
         if len(candidates) > 1:
             self.diag.warning(f"multiple possible top modules ({', '.join(candidates)}); using {candidates[0]}")
         return candidates[0]
@@ -234,6 +302,31 @@ class Elaborator:
                             path=f"{path}.{name}" if path else name)
         self.instances.append(instance)
         scope = Scope(instance=instance)
+        imports = [*module.imports, *(item for item in module.items
+                                      if isinstance(item, A.ImportDecl))]
+        explicit: dict[str, Bits] = {}
+        wildcard: dict[str, Bits] = {}
+        origins: dict[str, str] = {}
+        for item in imports:
+            members = design.package_constants.get(item.package)
+            if members is None:
+                self.diag.error(f"unknown package {item.package!r}", item.loc)
+                continue
+            if item.member == "*":
+                for key, value in members.items():
+                    if key in origins and origins[key] != item.package:
+                        self.diag.error(f"ambiguous wildcard import {key!r}", item.loc)
+                    wildcard[key] = value
+                    origins[key] = item.package
+            elif item.member not in members:
+                self.diag.error(f"package {item.package!r} has no constant {item.member!r}", item.loc)
+            else:
+                if item.member in explicit and explicit[item.member] != members[item.member]:
+                    self.diag.error(f"ambiguous explicit import {item.member!r}", item.loc)
+                explicit[item.member] = members[item.member]
+        instance.imported_values.update(wildcard)
+        instance.imported_values.update(explicit)
+        self.diag.raise_if_errors()
 
         # Parameters, in declaration order so later defaults can use earlier ones.
         named_overrides = {key: value for key, value in overrides.items() if isinstance(key, str)}
@@ -368,6 +461,8 @@ class Elaborator:
         for port in module.ports:
             decl = declarations.get(port.name)
             kind = port.kind or (decl.kind if decl else "wire")
+            if kind == "class":
+                raise ValueError(f"{port.loc}: class-typed ports are not supported")
             if not port.kind and decl is None:
                 if port.default_nettype == "none":
                     self.diag.error(f"implicit net {port.name!r} forbidden by `default_nettype none", port.loc)
@@ -388,6 +483,14 @@ class Elaborator:
                 if name in instance.signals or name in instance.memories:
                     continue
                 if item.kind == "genvar":
+                    continue
+                if item.kind == "class":
+                    if item.type_name not in instance.design.classes:
+                        raise ValueError(f"{item.loc}: unknown class {item.type_name!r}")
+                    if item.array or item.container or item.init is not None:
+                        raise ValueError(f"{item.loc}: class arrays/initializers are not supported")
+                    instance.object_types[name] = item.type_name
+                    instance.objects[name] = None
                     continue
                 if item.container:
                     if item.type_name or item.type_spec:
@@ -436,8 +539,9 @@ class Elaborator:
         def declare(ident: A.Identifier) -> A.Identifier:
             name = ident.name
             if ("." in name or name.startswith("$") or name in instance.signals
-                    or name in instance.memories or name in instance.collections
-                    or name in instance.strings or name in instance.params):
+                     or name in instance.memories or name in instance.collections
+                     or name in instance.strings or name in instance.params
+                     or name in instance.objects):
                 return ident
             if ident.default_nettype == "none":
                 self.diag.error(f"implicit net {name!r} forbidden by `default_nettype none", ident.loc)
@@ -463,6 +567,8 @@ class Elaborator:
         # `none must also prevent unresolved references from silently reaching
         # the evaluator's X fallback. These contexts never create implicit nets.
         known = (set(instance.signals) | set(instance.memories) | set(instance.params)
+                  | set(instance.objects)
+                  | set(instance.imported_values)
                  | set(instance.collections) | set(instance.strings) | set(instance.enum_values)
                  | declared_names(items) | {instance.name, instance.module.name})
 

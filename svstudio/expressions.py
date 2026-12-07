@@ -150,6 +150,10 @@ class Evaluator:
     def eval(self, expr: A.Expr | None) -> Bits | ArrayValue | ArrayAllocation:
         if expr is None:
             return Bits("x")
+        if isinstance(expr, A.NullObject):
+            return None
+        if isinstance(expr, A.NewObject):
+            raise ValueError(f"{expr.loc}: new requires a class handle target")
         if isinstance(expr, A.Literal):
             if isinstance(expr.value, Bits):
                 return expr.value
@@ -157,6 +161,9 @@ class Evaluator:
                 return concat([Bits.from_int(ord(c), 8) for c in expr.value])
             return Bits.from_int(int(expr.value), 32)
         if isinstance(expr, A.Identifier):
+            handle = self.scope.object_handle(expr.name)
+            if handle is not None:
+                return handle[0]
             if expr.name == "*":
                 return Bits("1")
             array = self.scope.resolve_collection(expr.name)
@@ -241,6 +248,8 @@ class Evaluator:
         if isinstance(expr, A.Unary):
             value = self.eval(expr.operand)
             op = expr.op
+            if not isinstance(value, Bits):
+                raise ValueError(f"{expr.loc}: integral unary operator requires an integral value")
             if op == "!":
                 return logical_not(value)
             if op == "~":
@@ -286,6 +295,12 @@ class Evaluator:
             return logical_op(op, left, self.eval(expr.right))
         left = self.eval(expr.left)
         right = self.eval(expr.right)
+        if not isinstance(left, Bits) or not isinstance(right, Bits):
+            if op not in ("==", "!=", "===", "!==") or (
+                    isinstance(left, Bits) or isinstance(right, Bits)):
+                raise ValueError(f"{expr.loc}: unsupported class handle operator {op!r}")
+            equal = left is right
+            return Bits("1" if (equal if op in ("==", "===") else not equal) else "0")
         if op in ("&", "|", "^"):
             return bitwise(op, left, right)
         if op in ("^~", "~^"):
@@ -313,6 +328,42 @@ class Evaluator:
         name = expr.name
         if "." in name:
             owner, method = name.rsplit(".", 1)
+            handle = self.scope.object_handle(owner)
+            if handle is not None:
+                obj, static_type = handle
+                if obj is None:
+                    raise ValueError(f"{expr.loc}: method call through null class handle {owner!r}")
+                from .objects import resolve_method
+                definition = resolve_method(self.scope.instance.design.classes,
+                                            obj.class_name, static_type, method)
+                if definition is None:
+                    raise ValueError(f"{expr.loc}: unknown class method {name!r}")
+                if len(definition.args) != len(expr.args) or any(
+                        arg.direction != "input" or len(arg.names) != 1 for arg in definition.args):
+                    raise ValueError(f"{expr.loc}: unsupported class method arguments")
+                if definition.return_kind == "class":
+                    raise ValueError(f"{expr.loc}: class-handle return values are not supported")
+                from .statements import execute_stmt
+                width = declared_width(definition.return_kind, definition.return_range, self)
+                signed = declared_signed(definition.return_kind, definition.signed)
+                locals_ = {definition.name: Bits("x" * width)}
+                for decl, arg in zip(definition.args, expr.args):
+                    value = self.eval(arg)
+                    if not isinstance(value, Bits):
+                        raise ValueError(f"{expr.loc}: method arguments must be integral")
+                    size = declared_width(decl.kind, decl.range, self)
+                    locals_[decl.names[0]] = value.resize(size, declared_signed(decl.kind, decl.signed))
+                child = self.scope.child(locals_)
+                child.object_self = obj
+                try:
+                    for wait in execute_stmt(definition.body, child, self.kernel, self.diag):
+                        if wait is not None:
+                            raise ValueError(f"{expr.loc}: timed class methods are not supported")
+                except ReturnSignal as ret:
+                    result = ret.value
+                else:
+                    result = child.locals[definition.name]
+                return result.resize(width, signed)
             array = self.scope.resolve_collection(owner)
             if array is not None:
                 try:
@@ -470,6 +521,32 @@ def write_lvalue(
 ) -> None:
     """Assign *value* to an lvalue expression."""
     if isinstance(target, A.Identifier):
+        slot = scope.object_slot(target.name)
+        if slot is not None:
+            from .objects import ClassObject, is_subclass
+            owner, static_type = slot
+            if value is not None and (not isinstance(value, ClassObject) or not is_subclass(
+                    scope.instance.design.classes, value.class_name, static_type)):
+                raise ValueError(f"{target.loc}: incompatible class handle assignment to {static_type!r}")
+            if blocking or kernel is None:
+                owner.objects[target.name] = value
+            else:
+                kernel.schedule_nba(lambda: owner.objects.__setitem__(target.name, value))
+            return
+        member = scope.object_field(target.name)
+        if member is not None:
+            obj, field_name = member
+            if not isinstance(value, Bits):
+                raise ValueError(f"{target.loc}: class field requires integral assignment")
+            previous = obj.fields[field_name]
+            normalized = value.resize(previous.width, isinstance(previous, SignedBits))
+            if isinstance(previous, SignedBits):
+                normalized = normalized.as_signed()
+            if blocking or kernel is None:
+                obj.fields[field_name] = normalized
+            else:
+                kernel.schedule_nba(lambda: obj.fields.__setitem__(field_name, normalized))
+            return
         field = packed_field(scope, target.name)
         if field:
             signal, offset, info = field
@@ -580,6 +657,9 @@ def write_lvalue(
 
 def lvalue_width(target: A.Expr, scope: Scope, kernel: "Kernel | None") -> int:
     if isinstance(target, A.Identifier):
+        member = scope.object_field(target.name)
+        if member is not None:
+            return member[0].fields[member[1]].width
         field = packed_field(scope, target.name)
         if field:
             return field[2]["width"]

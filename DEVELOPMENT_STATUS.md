@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-06.
+Last updated: 2026-12-07.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,188 @@ Last updated: 2026-12-06.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-07: class handles, inheritance and method dispatch
+
+- Added a real class object model for a checked subset: independent
+  allocations and integral fields, null/alias handles and typed
+  derived-to-base assignment, single inheritance, integral-returning
+  methods with input arguments, and virtual override dispatch through base
+  handles. Nonvirtual calls use the declared handle type. Classes can be
+  defined in another explicit source file. Unsupported class syntax and
+  incompatible handle assignments fail rather than silently coercing.
+- New `class_handles_virtual` audit MATCH; existing `class_randomization`
+  remains REJECTED (no `rand`/constraint solver). Source audit now
+  **38 MATCH, 7 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **46 probes**;
+  strict audit still fails for other gaps. Class-focused suite: **8 passed**.
+  Full suite and status freshness check pending. Installed Windows package
+  not rebuilt or audited.
+- Matrix Missing → Partial; `docs/CLASSES.md` lists missing constructors,
+  UVM, randomization, class arrays/ports, event tracking and native support.
+  Next: implement class constructors and broader type/handle locations,
+  class task scheduling, visibility rules and object inspection separately;
+  add a constrained-randomization solver before accepting its audit probe.
+
+### 2026-12-07: interface instance scopes and hierarchical signals
+
+- Added interface definitions to the parser/elaborator as distinct
+  instantiable scopes. Interface signals and procedural processes run as
+  actual simulation objects; module code can read/write instance signals
+  hierarchically. Interfaces are not auto-selected as top modules.
+- `interface` audit moved REJECTED → MATCH. Source audit: **37 MATCH,
+  7 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across 45 probes; strict audit
+  still fails for remaining gaps. Full suite **121 passed** with external
+  Zig configured; three new interface regressions. Installed binaries not
+  rebuilt or audited.
+- Matrix Missing → Partial; **modports, virtual interfaces and
+  interface-typed module ports are still missing**. Modport/virtual syntax
+  fails explicitly. See `docs/INTERFACES.md`. Next: design real
+  interface-port binding and modport signal views with direction checks;
+  implement virtual handles separately, then compare to VCS reference.
+
+### 2026-12-07: package constants and file-local imports
+
+- Package bodies are no longer skipped. Added a checked constant-only
+  `parameter`/`localparam` package subset, `p::N` expressions, explicit and
+  wildcard module imports, and compilation-unit imports scoped to one source
+  file. Packages in explicit files resolve across files; invalid references
+  and unsupported package items fail with diagnostics.
+- `package_import` audit moved REJECTED → MATCH. Current source audit:
+  **36 MATCH, 8 REJECTED, 1 UNVERIFIED_ACCEPTANCE** (45 targeted probes);
+  strict audit still fails for other gaps. Full suite: **118 passed** with
+  external Zig configured for native tests; 3 new package regressions.
+  Installed Windows application not rebuilt or independently tested.
+- Matrix Missing → Partial; `docs/PACKAGES.md` records missing package
+  types/variables/routines, `$unit` declarations, complete precedence,
+  and multi-file compilation-unit options. Next: implement scoped package
+  types and routines, strengthen constant dependency/precedence validation,
+  then compare behavior with a licensed VCS reference.
+
+### 2026-12-07: native incremental cache and process object partitioning
+
+- Implemented `--native -Mupdate` with generated-source, compiler identity
+  and artifact hash verification. Unchanged native objects and executable
+  are reused; changed generated code recompiles, and damaged executables
+  relink. The HDL front end still reparses and elaborates every build.
+- Implemented opt-in `--native-partition`: a runtime object and separate
+  translation units/objects per supported `initial` process. With `-Mupdate`,
+  editing one process rebuilds its object and relinks without rebuilding the
+  unchanged objects. No distributed worker execution, VCS design partition
+  semantics or general HDL incremental dependency graph.
+- Native regression tests exercise reuse, source invalidation, damaged
+  executable recovery, partition-selective recompilation, native artifact
+  execution and explicit rejection of non-native `-Mupdate`/partition.
+  Native-only suite: **8 tests passed** using external Zig. Full suite:
+  **115 tests passed** with `SVSTUDIO_CC` set to Zig. Installed Windows
+  package not rebuilt; compiler still external. Matrix now Partial; see
+  `docs/NATIVE_COMPILATION.md`.
+- Next: test source include/macro invalidation and concurrent build safety,
+  then design front-end dependency
+  cache and actual distributed/partition compilation independently. Compare
+  reference release behavior before VCS parity claims.
+
+### 2026-12-07: DVE UI parity work — live Watch and filtered Hierarchy
+
+- Continued native UI work against supplied DVE U-2023.03-SP1 User Guide,
+  Ch. 2 Fig. 2-1 and p. 2-16 (Watch), Ch. 3 pp. 3-3–3-5 (Hierarchy filter).
+  Public UT Austin DVE walkthrough cross-checks hierarchy/signal/wave flow
+  but is older than the target documentation.
+- Added a real case-insensitive Hierarchy text filter matching paths or module
+  types and preserving parent scopes; active-scope/status line now sits at
+  the bottom. Added a native Watch tab that opens only when a selected Data
+  signal is added, tracks actual signal values during simulation, survives
+  restart by path, and can remove selections. Data context menu supports
+  Add to Waves and Add to Watches. No fabricated signal values.
+- Reviewed DVE User Guide Appendix A pp. A-1–A-8 (PDF 1285–1292);
+  reordered supported, functional menu groups to File/Edit/View/Simulator/
+  Signal/Scope/Window. Unsupported DVE actions (including Trace and Tcl)
+  are not presented as fake menus. Menu coverage remains far from exact.
+- `docs/DVE_UI_REFERENCE.md` records supported behavior and missing DVE
+  filter types, dockable/targeted views, thread-scoped watches, Tcl commands,
+  complete menus and exact styling. `STATUS.html` now links directly to it;
+  source-side matrix and packaged inventory track the partial features.
+- GUI test covers filtered hierarchy, Watch creation/value/restart/removal,
+  source/wave activation, command History and simulation step. Full suite:
+  **114 run, 110 passed, 4 skipped** (optional toolchain/display tests);
+  installed Windows binaries not rebuilt. `STATUS.html` regenerated and
+  `scripts/update_status.py --check` passed.
+- Next: inspect guide menu/toolbar reference and full-resolution Fig. 2-1,
+  implement actual docking and multiple views/session persistence (not static
+  imitations), then test screenshot and workflows against a licensed DVE
+  U-2023.03-SP1 reference when available.
+
+### 2026-12-06: DVE U-2023.03-SP1 manual and default workspace
+
+- User supplied `G:\ProfessionalBackup\DVE-Documentation`, containing the
+  dedicated DVE User Guide, Release Notes and Installation Guide, all titled
+  **U-2023.03-SP1**; matches the supplied VCS manual release. Actual installed
+  reference binary version is still unverified.
+- Guide Ch. 2 Fig. 2-1 (PDF p. 85) specifies a TopLevel window with Hierarchy,
+  adjacent Data, right Source, bottom Console; Ch. 2 describes Console Log/
+  History, Ch. 4 links scope and source, Ch. 5 adds selected signals to a
+  Wave view. Captured page-specific evidence and gaps in
+  `docs/DVE_UI_REFERENCE.md`.
+- Native Tk workspace now arranges resizable Hierarchy/Data/Source/Console
+  accordingly; Wave is initially hidden and opens on adding actual signals,
+  Source and Wave can be selected, and submitted console commands appear in
+  History. Scope > Show Source focuses the linked source. No placeholder
+  Tcl/interpreter, docking, multiple TopLevel windows, or full DVE styling.
+- GUI regression expanded to assert default layout/view activation and
+  command History. Full suite **112 tests run, 109 pass, 3 compiler-dependent
+  skips**. Installed binaries not rebuilt; status regenerated and `--check`
+  passed.
+- Next: inspect reference appendix menus and screenshots
+  at full resolution, then implement docking/targeted views, session configs,
+  and additional real workflows iteratively.
+
+### 2026-12-06: native DVE view/workflow increment
+
+- User supplied `G:\ProfessionalBackup\VCS\VCS-Documentation`. Its VCS User
+  Guide and Release Notes have PDF titles U-2023.03-SP1. No dedicated DVE UI
+  guide or release-matched DVE screenshot was found there. A historical public
+  DVE walkthrough identifies hierarchy, signals, waves, time controls and
+  source navigation; it does not establish U-2023.03-SP1 DVE appearance.
+- Implemented native Simulator/Signal/View menus wired to simulation and wave
+  actions, resizable hierarchy/objects split, instance-linked source view,
+  waveform zoom/horizontal scroll/time cursor and F5/F6/F10 shortcuts.
+- Still **PARTIAL**, not exact DVE: need a confirmed installed DVE release,
+  full view/menu/keybinding inventory, docking, sessions, execution-line
+  mapping/breakpoints, database formats and waveform fidelity.
+- GUI smoke passed; full suite **112 tests run, 109 passed, 3 compiler-dependent
+  skips** (compiler absent from PATH). Installed Windows binaries were not
+  rebuilt. Status freshness check pending after regeneration.
+- Next: obtain release-matched DVE reference
+  screenshots/manual, map each view and interaction and implement in the native
+  desktop with workflow regression tests.
+
+### 2026-12-06: opt-in native compiled subset
+
+- Implemented `--native` (`vcs` or `svstudio run`) in `svstudio/native.py`
+  and CLI. Real C codegen for a **checked two-state single-module subset**
+  produces a `.c`, native `.obj` and standalone `.exe` on Windows. It does
+  not reparse HDL at runtime, launch Python, or write a simv JSON snapshot.
+- Multiple `initial` processes, constant positive delays, blocking/NBA
+  assignments, simple expressions, selected display formats and `$finish`
+  run in generated C with an active/NBA time loop. Unsupported HDL/options
+  fail explicitly; default non-native `vcs` stays snapshot-based.
+- No preinstalled C compiler was available. For verification, installed
+  portable Zig 0.13.0 under the approved temporary directory (not the
+  product). **Five native tests** verify genuine Windows PE/COFF artifacts
+  and execution after HDL source deletion, scheduler/NBA behavior, and
+  explicit rejection. Toolchain-dependent tests skip without a C compiler.
+  Full suite: **111 tests passed** with `SVSTUDIO_CC` set to Zig.
+- Feature matrix Missing → Partial; limitations documented in
+  `docs/NATIVE_COMPILATION.md`. Installed Windows binaries were not rebuilt;
+  the compiler is **not bundled**, so this is not yet no-toolchain-required
+  installed native compilation. Full four-state kernel, event/hierarchy
+  semantics, debugger/waves, native debug metadata, and VCS artifact parity
+  are pending. Strict audit probe counts remain those of the preceding
+  milestone (native compilation is covered by direct artifact tests, not a
+  reference VCS differential run).
+- Next: develop a full native four-state/scheduling backend shared with
+  interactive DVE, support ports/hierarchy and real native debug data,
+  bundle/toolchain-provision the installer, and compare with selected VCS
+  release. Do not claim full native parity from this subset.
 
 ### 2026-12-06: on-demand HDL library source resolution
 

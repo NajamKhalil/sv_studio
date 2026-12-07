@@ -33,6 +33,29 @@ product switches and extensions. DVE guides define debugger/UI behavior.
 Keep these sources separate and attach document version/section references to
 individual requirements as they are researched.
 
+## User-provided reference set (2026-12-06)
+
+`G:\ProfessionalBackup\VCS\VCS-Documentation` contains the Synopsys
+**VCS User Guide, U-2023.03-SP1** and **VCS Release Notes, U-2023.03-SP1**
+(PDF document titles), plus UCLI, coverage and other manuals. This identifies
+the version of the supplied VCS documents, not necessarily the installed VCS
+or DVE. No dedicated `dve_ug.pdf` or release-matched DVE screenshots were
+found in that VCS folder. The user subsequently supplied
+`G:\ProfessionalBackup\DVE-Documentation`, which **does** include the
+U-2023.03-SP1 DVE User Guide, Release Notes and Installation Guide.
+See [the guide-specific UI inventory](DVE_UI_REFERENCE.md). The
+[UT Austin DVE walkthrough](https://users.ece.utexas.edu/~patt/20s.382N/tools/vcs_manual.html)
+documents File > Open Database, hierarchy/signal browsers, Signal > Add to
+Waves, waveform zoom/time controls, Simulator step time and source navigation;
+it is historical, not U-2023.03-SP1 UI evidence.
+
+The native debugger now has working Simulator/Signal/View menus, resizable
+hierarchy and objects panes, instance-linked source display, waveform zoom,
+horizontal scrolling and a time cursor. These are incremental controls, **not**
+release-matched DVE layout, styling, database handling or full workflows.
+Next compare the guide's actual figures and menu/toolbar reference against
+each native view/control and confirm the installed reference tool version.
+
 ## Initial capability inventory
 
 Implementation update: `desktop.py` now provides native Tk interactive and

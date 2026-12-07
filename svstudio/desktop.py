@@ -19,9 +19,50 @@ class Debugger:
         self.target = None
         self.job = None
         self.selected = []
+        self.watched = []
+        self.zoom = 1
+        self.cursor_time = None
         root.title("sv_studio — Native Simulation Debugger")
         root.geometry("1280x800")
         root.protocol("WM_DELETE_WINDOW", self.close)
+        menu = tk.Menu(root)
+        file_menu = tk.Menu(menu, tearoff=False)
+        file_menu.add_command(label="Exit", command=self.close)
+        menu.add_cascade(label="File", menu=file_menu)
+        edit = tk.Menu(menu, tearoff=False)
+        edit.add_command(label="Find in Hierarchy", command=self.focus_filter)
+        menu.add_cascade(label="Edit", menu=edit)
+        view = tk.Menu(menu, tearoff=False)
+        view.add_command(label="Zoom In", command=lambda: self.resize_wave(2))
+        view.add_command(label="Zoom Out", command=lambda: self.resize_wave(.5))
+        view.add_command(label="Zoom Full", command=lambda: self.resize_wave(0))
+        menu.add_cascade(label="View", menu=view)
+        simulator = tk.Menu(menu, tearoff=False)
+        simulator.add_command(label="Run", command=self.run, accelerator="F5")
+        simulator.add_command(label="Pause", command=self.pause, accelerator="F6")
+        simulator.add_command(label="Step Time", command=self.step, accelerator="F10")
+        simulator.add_command(label="Restart", command=self.restart)
+        menu.add_cascade(label="Simulator", menu=simulator)
+        signals = tk.Menu(menu, tearoff=False)
+        signals.add_command(label="Add Selected to Waves", command=self.add_wave)
+        signals.add_command(label="Add Scope to Waves", command=self.add_scope_waves)
+        signals.add_command(label="Remove Last Wave", command=self.remove_wave)
+        signals.add_separator()
+        signals.add_command(label="Add to Watches", command=self.add_watch)
+        signals.add_command(label="Remove Selected Watch", command=self.remove_watch)
+        menu.add_cascade(label="Signal", menu=signals)
+        scope = tk.Menu(menu, tearoff=False)
+        scope.add_command(label="Show Source", command=self.focus_source)
+        scope.add_command(label="Add to Waves", command=self.add_scope_waves)
+        menu.add_cascade(label="Scope", menu=scope)
+        window = tk.Menu(menu, tearoff=False)
+        window.add_command(label="Source View", command=self.focus_source)
+        window.add_command(label="Wave View", command=self.focus_wave)
+        menu.add_cascade(label="Window", menu=window)
+        root.configure(menu=menu)
+        root.bind("<F5>", lambda event: self.run())
+        root.bind("<F6>", lambda event: self.pause())
+        root.bind("<F10>", lambda event: self.step())
         toolbar = ttk.Frame(root, padding=4)
         toolbar.pack(fill="x")
         for label, command in (("Run", self.run), ("Pause", self.pause),
@@ -30,19 +71,29 @@ class Debugger:
         self.step_size = tk.StringVar(value="1")
         ttk.Entry(toolbar, textvariable=self.step_size, width=8).pack(side="left")
         self.status = tk.StringVar(value="Ready")
-        ttk.Label(toolbar, textvariable=self.status).pack(side="right")
         panes = ttk.Panedwindow(root, orient="horizontal")
         panes.pack(fill="both", expand=True)
-        left = ttk.Frame(panes)
-        right = ttk.Panedwindow(panes, orient="vertical")
-        panes.add(left, weight=1)
-        panes.add(right, weight=4)
-        ttk.Label(left, text="Design hierarchy").pack(anchor="w")
-        self.hierarchy = ttk.Treeview(left, show="tree", height=12)
+        hierarchy_frame = ttk.Frame(panes)
+        panes.add(hierarchy_frame, weight=1)
+        ttk.Label(hierarchy_frame, text="Hierarchy").pack(anchor="w")
+        self.scope_filter = tk.StringVar()
+        filter_row = ttk.Frame(hierarchy_frame)
+        filter_row.pack(fill="x")
+        ttk.Label(filter_row, text="Filter").pack(side="left")
+        self.filter_entry = ttk.Entry(filter_row, textvariable=self.scope_filter)
+        self.filter_entry.pack(side="left", fill="x", expand=True)
+        self.scope_filter.trace_add("write", lambda *_: self.filter_hierarchy())
+        self.hierarchy = ttk.Treeview(hierarchy_frame, show="tree", height=12)
         self.hierarchy.pack(fill="both", expand=True)
         self.hierarchy.bind("<<TreeviewSelect>>", self.show_scope)
-        ttk.Label(left, text="Objects — double-click to add waveform").pack(anchor="w")
-        self.objects = ttk.Treeview(left, columns=("value", "width"), height=12)
+        objects_frame = ttk.Frame(panes)
+        panes.add(objects_frame, weight=1)
+        self.data_tabs = ttk.Notebook(objects_frame)
+        self.data_tabs.pack(fill="both", expand=True)
+        data_frame = ttk.Frame(self.data_tabs)
+        self.data_tabs.add(data_frame, text="Data")
+        self.objects = ttk.Treeview(data_frame, columns=("value", "width"), height=12,
+                                    selectmode="extended")
         self.objects.heading("#0", text="Signal")
         self.objects.heading("value", text="Binary value")
         self.objects.heading("width", text="Width")
@@ -51,23 +102,64 @@ class Debugger:
         self.objects.column("width", width=50)
         self.objects.pack(fill="both", expand=True)
         self.objects.bind("<Double-1>", self.add_wave)
-        self.source = tk.Text(right, height=12, wrap="none", font=("Consolas", 10))
-        right.add(self.source, weight=2)
-        wave_frame = ttk.Frame(right)
+        watch_frame = ttk.Frame(self.data_tabs)
+        self.watch = ttk.Treeview(watch_frame, columns=("value", "scope"),
+                                  selectmode="extended")
+        self.watch.heading("#0", text="Signal")
+        self.watch.heading("value", text="Value")
+        self.watch.heading("scope", text="Scope")
+        self.watch.column("#0", width=110)
+        self.watch.column("value", width=90)
+        self.watch.column("scope", width=110)
+        self.watch.pack(fill="both", expand=True)
+        self.data_tabs.add(watch_frame, text="Watch")
+        self.data_tabs.hide(watch_frame)
+        self.objects_menu = tk.Menu(root, tearoff=False)
+        self.objects_menu.add_command(label="Add to Waves", command=self.add_wave)
+        self.objects_menu.add_command(label="Add to Watches", command=self.add_watch)
+        self.objects.bind("<Button-3>", self.show_objects_menu)
+        right = ttk.Panedwindow(panes, orient="vertical")
+        panes.add(right, weight=4)
+        self.views = ttk.Notebook(right)
+        right.add(self.views, weight=4)
+        source_frame = ttk.Frame(self.views)
+        ttk.Label(source_frame, text="Source — selected instance").pack(anchor="w")
+        self.source = tk.Text(source_frame, height=12, wrap="none", font=("Consolas", 10))
+        self.source.pack(fill="both", expand=True)
+        self.source.tag_configure("module", background="#fff2bd")
+        self.views.add(source_frame, text="Source")
+        wave_frame = ttk.Frame(self.views)
+        ttk.Label(wave_frame, text="Waves — select objects and use Signal > Add to Waves").pack(
+            anchor="w")
         self.wave = tk.Canvas(wave_frame, background="#101010", height=250)
+        horizontal = ttk.Scrollbar(wave_frame, orient="horizontal", command=self.wave.xview)
         scroll = ttk.Scrollbar(wave_frame, orient="vertical", command=self.wave.yview)
-        self.wave.configure(yscrollcommand=scroll.set)
+        self.wave.configure(yscrollcommand=scroll.set, xscrollcommand=horizontal.set)
+        horizontal.pack(side="bottom", fill="x")
         scroll.pack(side="right", fill="y")
         self.wave.pack(fill="both", expand=True)
         self.wave.bind("<Configure>", lambda event: self.draw())
-        right.add(wave_frame, weight=3)
+        self.wave.bind("<Button-1>", self.place_cursor)
+        self.views.add(wave_frame, text="Wave")
+        self.views.hide(wave_frame)
         console_frame = ttk.Frame(right)
-        self.console = tk.Text(console_frame, height=8, state="disabled", font=("Consolas", 10))
-        self.console.pack(fill="both", expand=True)
+        self.console_tabs = ttk.Notebook(console_frame)
+        self.console_tabs.pack(fill="both", expand=True)
+        self.console = tk.Text(self.console_tabs, height=8, state="disabled",
+                               font=("Consolas", 10))
+        self.console_tabs.add(self.console, text="Log")
+        self.command_history = tk.Listbox(self.console_tabs, font=("Consolas", 10))
+        self.console_tabs.add(self.command_history, text="History")
         self.command = ttk.Entry(console_frame)
         self.command.pack(fill="x")
         self.command.bind("<Return>", self.execute)
         right.add(console_frame, weight=1)
+        status_bar = ttk.Frame(root, padding=(6, 2))
+        status_bar.pack(fill="x")
+        self.active_scope = tk.StringVar(value="")
+        ttk.Label(status_bar, text="Active scope:").pack(side="left")
+        ttk.Label(status_bar, textvariable=self.active_scope).pack(side="left", padx=4)
+        ttk.Label(status_bar, textvariable=self.status).pack(side="right")
         self.initialize()
         self.log("Commands: run [time], step [time], stop, restart, time, get <signal>, add <signal>\n")
 
@@ -78,16 +170,53 @@ class Debugger:
         self.history = {s.path: [(0, str(s.value))] for s in self.kernel.design.all_signals}
         for signal in self.kernel.design.all_signals:
             signal.add_listener(lambda s=signal: self.record(s))
-        self.hierarchy.delete(*self.hierarchy.get_children())
         self.instances = {i.path: i for i in self.kernel.design.instances}
-        def insert(instance, parent=""):
-            self.hierarchy.insert(parent, "end", iid=instance.path, text=instance.name, open=True)
-            for child in instance.children.values():
-                insert(child, instance.path)
-        insert(self.kernel.design.top)
-        self.hierarchy.selection_set(self.kernel.design.top.path)
+        self.filter_hierarchy()
+        self.watch.delete(*self.watch.get_children())
+        self.watched = [path for path in self.watched
+                        if self.kernel.design.signal_by_path(path) is not None]
+        for path in self.watched:
+            self.insert_watch(path)
         self.show_scope()
         self.refresh()
+
+    def filter_hierarchy(self):
+        if not hasattr(self, "instances"):
+            return
+        previous = self.hierarchy.selection()
+        previous = previous[0] if previous else self.kernel.design.top.path
+        query = self.scope_filter.get().strip().casefold()
+        self.hierarchy.delete(*self.hierarchy.get_children())
+        visible = set()
+        for instance in self.kernel.design.instances:
+            if query in instance.path.casefold() or query in instance.module.name.casefold():
+                current = instance
+                while current is not None:
+                    visible.add(current.path)
+                    current = current.parent
+
+        def insert(instance, parent=""):
+            if instance.path not in visible:
+                return
+            self.hierarchy.insert(parent, "end", iid=instance.path,
+                                  text=f"{instance.name} ({instance.module.name})", open=True)
+            for child in instance.children.values():
+                insert(child, instance.path)
+
+        insert(self.kernel.design.top)
+        if self.hierarchy.exists(previous):
+            self.hierarchy.selection_set(previous)
+        elif self.hierarchy.get_children():
+            self.hierarchy.selection_set(self.hierarchy.get_children()[0])
+        else:
+            self.objects.delete(*self.objects.get_children())
+            self.active_scope.set("")
+            return
+        self.show_scope()
+
+    def focus_filter(self):
+        self.filter_entry.focus_set()
+        self.filter_entry.select_range(0, "end")
 
     def record(self, signal):
         entries = self.history[signal.path]
@@ -102,21 +231,100 @@ class Debugger:
         if not selection:
             return
         instance = self.instances[selection[0]]
+        self.active_scope.set(instance.path)
         self.objects.delete(*self.objects.get_children())
         for signal in instance.signals.values():
             self.objects.insert("", "end", iid=signal.path, text=signal.name,
                                 values=(str(signal.value), signal.width))
         self.source.configure(state="normal")
         self.source.delete("1.0", "end")
-        for filename, lines in self.compilation.raw_sources.items():
-            self.source.insert("end", f"// {filename}\n")
-            self.source.insert("end", "\n".join(f"{n:5}  {line}" for n, line in enumerate(lines, 1)) + "\n")
+        location = instance.module.loc
+        filename = location.file if location else None
+        lines = self.compilation.raw_sources.get(filename)
+        if lines is None:
+            self.source.insert("end", f"Source unavailable for {instance.module.name}\n")
+        else:
+            self.source.insert("end", f"// {filename} — {instance.path}\n")
+            for n, line in enumerate(lines, 1):
+                tag = ("module",) if location and n == location.line else ()
+                self.source.insert("end", f"{n:5}  {line}\n", tag)
+            if location:
+                self.source.see(f"{location.line + 1}.0")
         self.source.configure(state="disabled")
 
     def add_wave(self, event=None):
+        changed = False
         for name in self.objects.selection():
             if name not in self.selected:
                 self.selected.append(name)
+                changed = True
+        if changed:
+            self.focus_wave()
+        self.draw()
+
+    def add_scope_waves(self):
+        changed = False
+        for name in self.objects.get_children():
+            if name not in self.selected:
+                self.selected.append(name)
+                changed = True
+        if changed:
+            self.focus_wave()
+        self.draw()
+
+    def show_objects_menu(self, event):
+        row = self.objects.identify_row(event.y)
+        if row and row not in self.objects.selection():
+            self.objects.selection_set(row)
+        if row:
+            self.objects_menu.tk_popup(event.x_root, event.y_root)
+            self.objects_menu.grab_release()
+
+    def insert_watch(self, path):
+        signal = self.kernel.design.signal_by_path(path)
+        if signal is not None:
+            self.watch.insert("", "end", iid=path, text=signal.name,
+                              values=(str(signal.value), path.rpartition(".")[0]))
+
+    def add_watch(self):
+        paths = self.objects.selection() or self.hierarchy.selection()
+        for path in paths:
+            signal = self.kernel.design.signal_by_path(path)
+            if signal is not None and path not in self.watched:
+                self.watched.append(path)
+                self.insert_watch(path)
+        if self.watched:
+            self.data_tabs.add(self.watch.master, text="Watch")
+            self.data_tabs.select(self.watch.master)
+
+    def remove_watch(self):
+        for path in self.watch.selection():
+            self.watched.remove(path)
+            self.watch.delete(path)
+        if not self.watched:
+            self.data_tabs.hide(self.watch.master)
+
+    def focus_source(self):
+        self.views.select(self.views.tabs()[0])
+        self.source.focus_set()
+
+    def focus_wave(self):
+        self.views.add(self.wave.master, text="Wave")
+        self.views.select(self.wave.master)
+
+    def remove_wave(self):
+        if self.selected:
+            self.selected.pop()
+            self.draw()
+
+    def resize_wave(self, factor):
+        self.zoom = max(1, min(64, self.zoom * factor)) if factor else 1
+        self.draw()
+
+    def place_cursor(self, event):
+        x = self.wave.canvasx(event.x)
+        end = max(self.kernel.now, self.kernel.time_unit_fs)
+        self.cursor_time = max(0, min(end, (x - 210) / self.wave_scale))
         self.draw()
 
     def log(self, text):
@@ -133,6 +341,9 @@ class Debugger:
         for name in self.objects.get_children():
             signal = self.kernel.design.signal_by_path(name)
             self.objects.item(name, values=(str(signal.value), signal.width))
+        for name in self.watched:
+            signal = self.kernel.design.signal_by_path(name)
+            self.watch.item(name, values=(str(signal.value), name.rpartition(".")[0]))
         state = "Finished" if self.kernel.finished or self.kernel.finish_requested else (
             "Running" if self.running else "Paused")
         self.status.set(f"{state} | {self.kernel.now / self.kernel.time_unit_fs:g} {self.kernel.design.time_unit}")
@@ -140,14 +351,18 @@ class Debugger:
 
     def draw(self):
         self.wave.delete("all")
-        width = max(self.wave.winfo_width(), 400)
+        viewport = max(self.wave.winfo_width(), 400)
+        width = viewport * self.zoom
         end = max(self.kernel.now, self.kernel.time_unit_fs)
         scale = (width - 230) / end
+        self.wave_scale = scale
         self.wave.configure(scrollregion=(0, 0, width, 40 + 45 * len(self.selected)))
         for tick in range(11):
             x = 210 + (width - 230) * tick / 10
             self.wave.create_text(x, 12, text=f"{end * tick / 10 / self.kernel.time_unit_fs:g}",
-                                  fill="#bbbbbb")
+                                   fill="#bbbbbb")
+            self.wave.create_line(x, 28, x, 40 + 45 * len(self.selected),
+                                  fill="#303030")
         for row, name in enumerate(self.selected):
             y = 45 + row * 45
             self.wave.create_text(8, y, text=name, anchor="w", fill="white")
@@ -165,6 +380,14 @@ class Debugger:
                     self.wave.create_rectangle(x1, y - 10, x2, y + 10, outline=color)
                     if x2 - x1 > 40:
                         self.wave.create_text((x1 + x2) / 2, y, text=value, fill=color)
+        if self.cursor_time is not None:
+            x = 210 + self.cursor_time * scale
+            self.wave.create_line(x, 28, x, 40 + 45 * len(self.selected),
+                                  fill="#f7d55e", tags="cursor")
+            self.wave.create_text(x + 5, 30, anchor="nw",
+                                  text=f"{self.cursor_time / self.kernel.time_unit_fs:g} "
+                                       f"{self.kernel.design.time_unit}",
+                                  fill="#f7d55e", tags="cursor")
 
     def run(self):
         if self.running or self.kernel.finished or self.kernel.finish_requested:
@@ -227,6 +450,8 @@ class Debugger:
         words = text.split()
         if not words:
             return
+        self.command_history.insert("end", text)
+        self.command_history.see("end")
         try:
             cmd, *args = words
             if cmd in ("run", "step") and len(args) <= 1:

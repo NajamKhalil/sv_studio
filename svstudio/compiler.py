@@ -39,6 +39,7 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
     diag = diag if diag is not None else DiagnosticBag()
     sources: list[A.SourceFile] = []
     raw: dict[str, list[str]] = {}
+    tokenized = []
     for filename in options.files:
         path = Path(filename)
         if not path.is_file():
@@ -49,7 +50,12 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
         processed = preprocessor.process(path)
         tokens = Lexer(processed.text, str(path), diag, processed.line_map,
                        processed.nettypes, processed.timescale_map).tokenize()
-        source = Parser(tokens, diag).parse_source(str(path))
+        tokenized.append((str(path), tokens))
+    class_names = {tokens[index + 1].text for _, tokens in tokenized
+                   for index, token in enumerate(tokens[:-1])
+                   if token.text == "class" and tokens[index + 1].kind == "ident"}
+    for filename, tokens in tokenized:
+        source = Parser(tokens, diag, class_names=class_names).parse_source(filename)
         source.timescale = source.modules[0].timescale if source.modules else None
         sources.append(source)
     diag.raise_if_errors()
@@ -127,7 +133,9 @@ def resolve_libraries(options: CompilationOptions, sources: list[A.SourceFile],
                     processed = preprocessor.process(path)
                     tokens = Lexer(processed.text, str(path), library_diag, processed.line_map,
                                    processed.nettypes, processed.timescale_map).tokenize()
-                    cache[path] = Parser(tokens, library_diag).parse_source(str(path))
+                    known_classes = {cls.name for source in sources for cls in source.classes}
+                    cache[path] = Parser(tokens, library_diag,
+                                         class_names=known_classes).parse_source(str(path))
                     if library_diag.has_errors():
                         diag.items.extend(library_diag.items)
                         diag.raise_if_errors()
@@ -135,8 +143,12 @@ def resolve_libraries(options: CompilationOptions, sources: list[A.SourceFile],
                 match = next((module for module in source.modules if module.name == name), None)
                 if match is None:
                     continue
+                first_use = not any(item.filename == str(path) for item in sources)
                 sources.append(A.SourceFile(filename=str(path), modules=[match],
-                                            timescale=match.timescale, loc=source.loc))
+                                            packages=source.packages if first_use else [],
+                                            classes=source.classes if first_use else [],
+                                            timescale=match.timescale,
+                                            loc=source.loc))
                 raw[str(path)] = read_source_lines(path)
                 loaded.add(name)
                 progress = True

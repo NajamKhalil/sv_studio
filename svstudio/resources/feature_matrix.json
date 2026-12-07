@@ -1,6 +1,6 @@
 {
   "meta": {
-    "date": "2026-12-05",
+    "date": "2026-12-07",
     "purpose": "Curated VCS/DVE feature inventory used by the live dashboard. Statuses reflect source-side implementation after post-audit fixes.",
     "scoring": {
       "implemented": 1.0,
@@ -58,13 +58,13 @@
         },
         {
           "name": "Native compiled executable / object generation",
-          "status": "missing",
-          "note": "JSON snapshot + Python/frozen launchers only."
+          "status": "partial",
+          "note": "Opt-in --native C codegen produces a real object and standalone executable for a checked two-state single-module subset, with NBA/delay scheduler. 5 regressions include real Windows PE/COFF verification using external Zig. No four-state, hierarchy, always/events, DVE/UCLI, bundled compiler or general VCS-native parity; default CLI remains snapshot-based. See docs/NATIVE_COMPILATION.md."
         },
         {
           "name": "Incremental / partition / distributed compile",
-          "status": "missing",
-          "note": "-Mupdate ignored; no native build cache."
+          "status": "partial",
+          "note": "Opt-in --native -Mupdate verifies generated C, compiler identity and output digests to reuse native objects/link; --native-partition compiles separate initial processes to independent objects and rebuilds only changed processes. Source parsing/elaboration still runs on each build. No general HDL/VCS incremental cache, distributed workers, or automatic compiler provisioning. See docs/NATIVE_COMPILATION.md."
         },
         {
           "name": "Four-state values and initialization",
@@ -113,13 +113,13 @@
         },
         {
           "name": "Packages, imports, compilation units",
-          "status": "missing",
-          "note": "Rejected by audit probe."
+          "status": "partial",
+          "note": "Constant-only package parameter/localparam declarations, qualified constants, explicit/wildcard module and file-local compilation-unit imports across source files; package_import audit MATCH and 3 focused regressions. Unsupported package items and invalid imports diagnose errors. No package types, routines, variables, $unit declarations, complete import precedence or multi-file unit options. See docs/PACKAGES.md."
         },
         {
           "name": "Interfaces, modports, virtual interfaces",
-          "status": "missing",
-          "note": "Rejected by audit probe."
+          "status": "partial",
+          "note": "Interface definitions instantiate as independent hierarchical scopes with actual signals and procedural processes; hierarchical reads/writes work. The interface audit MATCH and 3 focused regressions pass. Modports, virtual interfaces and interface-typed module ports are not implemented; modport/virtual syntax is rejected. See docs/INTERFACES.md."
         },
         {
           "name": "Classes, inheritance, polymorphism",
@@ -458,13 +458,13 @@
         },
         {
           "name": "DVE menu/toolbar/keybinding/layout parity",
-          "status": "missing",
-          "note": "Custom small toolbar and split panes."
+          "status": "partial",
+          "note": "Native working menus in supported Appendix A order, resizable Hierarchy/Data/Source/Console arrangement, active-scope status bar, Wave/Watch views on signal add; based on DVE U-2023.03-SP1 guide. Most menu commands, docking and exact styling remain absent; see docs/DVE_UI_REFERENCE.md."
         },
         {
           "name": "Docking / linked views / persisted preferences",
-          "status": "missing",
-          "note": "Fixed layout."
+          "status": "partial",
+          "note": "Hierarchy selection updates Data and Source; Wave opens from Data. Panes resize but do not dock; preferences and session persistence absent."
         },
         {
           "name": "Interactive run/pause/time-step/restart",
@@ -489,17 +489,17 @@
         {
           "name": "Hierarchy browser and object list",
           "status": "partial",
-          "note": "Basic tree + binary values."
+          "note": "Linked hierarchy/Data panes with case-insensitive instance-path/module text filtering and live binary values. No scope type filters or complete DVE object categories."
         },
         {
           "name": "Source view with active-line highlighting",
           "status": "partial",
-          "note": "Lists loaded files; no execution highlight."
+          "note": "Shows selected instance's source file and highlights its module declaration. No execution-line tracking or active-line highlight."
         },
         {
           "name": "Interactive expression evaluation / watch",
           "status": "partial",
-          "note": "get <signal> only."
+          "note": "get <signal> and live Watch tab for selected Data signals, values updated during simulation and preserved on restart. No arbitrary expressions or thread-scoped watch."
         },
         {
           "name": "Deposit / force / release controls",
@@ -519,7 +519,7 @@
         {
           "name": "Live waveform drawing",
           "status": "partial",
-          "note": "Canvas segments from signal history."
+          "note": "Canvas segments from signal history; scope signal selection, horizontal zoom/scroll and time cursor. No native VPD or DVE waveform parity."
         },
         {
           "name": "Post-process VCD zoom/scroll/cursor",

@@ -10,6 +10,7 @@ from .collections import Collection
 
 if TYPE_CHECKING:
     from .elaboration import Instance
+    from .objects import ClassObject
 
 
 class ReturnSignal(Exception):
@@ -49,9 +50,60 @@ class Scope:
         self.genvars: dict[str, int] = dict(genvars or {})
         self.collections: dict[str, Collection] = {}
         self.string_names: set[str] = set()
+        self.objects: dict[str, "ClassObject | None"] = {}
+        self.object_types: dict[str, str] = {}
+        self.object_self: "ClassObject | None" = None
 
     def child(self, locals_: dict[str, Bits] | None = None) -> "Scope":
         return Scope(instance=self.instance, locals_=locals_, parent=self, genvars=self.genvars)
+
+    def find_self(self) -> "ClassObject | None":
+        scope: Scope | None = self
+        while scope is not None:
+            if scope.object_self is not None:
+                return scope.object_self
+            scope = scope.parent
+        return None
+
+    def object_slot(self, name: str) -> tuple["Scope | Instance", str] | None:
+        scope: Scope | None = self
+        while scope is not None:
+            if name in scope.object_types:
+                return scope, scope.object_types[name]
+            if name in scope.locals:
+                return None
+            scope = scope.parent
+        if self.instance is not None and name in self.instance.object_types:
+            return self.instance, self.instance.object_types[name]
+        return None
+
+    def object_handle(self, name: str) -> tuple["ClassObject | None", str] | None:
+        if name == "this":
+            obj = self.find_self()
+            return (obj, obj.class_name) if obj is not None else None
+        slot = self.object_slot(name)
+        if slot is None:
+            return None
+        owner, declared = slot
+        return owner.objects[name], declared
+
+    def object_field(self, name: str) -> tuple["ClassObject", str] | None:
+        owner, separator, field = name.partition(".")
+        if not separator:
+            obj = self.find_self()
+            if (obj is not None and name in obj.fields and self.find_local(name) is None
+                    and self.object_slot(name) is None):
+                return obj, name
+            return None
+        handle = self.object_handle(owner)
+        if handle is None:
+            return None
+        obj, _ = handle
+        if obj is None:
+            raise ValueError(f"null class handle {owner!r}")
+        if field not in obj.fields:
+            raise ValueError(f"unknown class property {name!r}")
+        return obj, field
 
     # ------------------------------------------------------------------ #
     def find_local(self, name: str) -> Bits | None:
@@ -155,9 +207,18 @@ class Scope:
         return inst
 
     def resolve_value(self, name: str) -> Bits | None:
+        if "::" in name:
+            if self.instance is None:
+                return None
+            package, _, member = name.partition("::")
+            return self.instance.design.package_constants.get(package, {}).get(member)
         local = self.find_local(name)
         if local is not None:
             return local
+        member = self.object_field(name)
+        if member is not None:
+            obj, field = member
+            return obj.fields[field]
         genvar = self.find_genvar(name)
         if genvar is not None:
             return Bits.from_int(genvar, 32)
@@ -169,7 +230,7 @@ class Scope:
                 return self.instance.strings[name]
             if name in self.instance.enum_values:
                 return self.instance.enum_values[name]
-            return self.instance.params.get(name)
+            return self.instance.params.get(name, self.instance.imported_values.get(name))
         return None
 
     def format_scope(self) -> str:

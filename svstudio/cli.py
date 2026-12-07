@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -27,7 +28,7 @@ SOURCE_SUFFIXES = (".sv", ".v", ".svh", ".vh", ".vhd", ".vhdl")
 # them lets the same compile script drive VCS and sv_studio.
 IGNORED_FLAGS = frozenset((
     "-sverilog", "-full64", "-debug_all", "-debug_acc+all", "-debug_pp",
-    "-kdb", "-ntb", "-lca", "-Mupdate", "-licwait", "-assert", "-diag",
+    "-kdb", "-ntb", "-lca", "-licwait", "-assert", "-diag",
     "-ucli", "--ucli", "+vcs+lic+wait", "+vcs+lic+wait+10",
 ))
 
@@ -68,6 +69,10 @@ Runtime options:
   -seed <n>                Random seed for $random/$urandom
   +NAME[=VALUE]            Plus argument visible to $test$plusargs
   -R, --run                Run immediately after `vcs` compiles
+  --native                 Compile checked two-state subset to C/object/native executable
+  --cc <compiler>          C compiler path for --native (zig/clang/gcc)
+  -Mupdate                 Reuse unchanged native object/executable (--native only)
+  --native-partition       Compile each supported initial process separately (--native only)
   --stats                  Print assertion statistics
   --assert-exit            Exit non-zero when an assertion fails
   -h, --help               Show this help
@@ -101,6 +106,10 @@ class CliConfig:
     snapshot: str | None = None
     gui: bool = False
     ucli_script: str | None = None
+    native: bool = False
+    cc: str | None = None
+    incremental: bool = False
+    native_partition: bool = False
 
 
 class Tee:
@@ -251,6 +260,14 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.seed = _parse_int(token.split("=", 1)[1], "seed")
         elif token in ("-R", "--run"):
             cfg.run_after_compile = True
+        elif token == "--native":
+            cfg.native = True
+        elif token == "--cc":
+            cfg.cc = next_value(token)
+        elif token == "-Mupdate":
+            cfg.incremental = True
+        elif token == "--native-partition":
+            cfg.native_partition = True
         elif token == "--stats":
             cfg.stats = True
         elif token == "--assert-exit":
@@ -282,6 +299,12 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
         else:
             cfg.files.append(token)
         index += 1
+    if cfg.cc and not cfg.native:
+        raise CliError("--cc requires --native")
+    if cfg.incremental and not cfg.native:
+        raise CliError("-Mupdate requires --native; snapshot compilation is not incremental")
+    if cfg.native_partition and not cfg.native:
+        raise CliError("--native-partition requires --native")
     return cfg
 
 
@@ -499,6 +522,55 @@ def write_simulator(cfg: CliConfig, snapshot_path: Path) -> Path:
     return output
 
 
+def native_main(cfg: CliConfig, run: bool = False) -> int:
+    """Compile the checked subset directly into an object and native binary."""
+    from .native import NativeError, build_native
+
+    if (cfg.gui or cfg.vcd or cfg.ucli_script or cfg.plusargs or cfg.stats
+            or cfg.assert_exit or cfg.max_time is not None or cfg.seed != 1
+            or cfg.timescale is not None):
+        sys.stderr.write("native: requested runtime/debug/timescale option is unsupported\n")
+        return 2
+    with ExitStack() as stack:
+        stream = make_output(cfg)
+        if hasattr(stream, "close") and stream is not sys.stdout:
+            stack.callback(stream.close)  # type: ignore[attr-defined]
+        compilation = compile_design(cfg, stream)
+        if compilation is None:
+            return 1
+        report_diagnostics(compilation.diag, stream)
+        try:
+            build = build_native(compilation, Path(cfg.output).resolve(), cfg.cc,
+                                 incremental=cfg.incremental, partition=cfg.native_partition)
+        except NativeError as exc:
+            stream.write(f"native: error: {exc}\n")
+            return 1
+        executable = build.executable
+        for obj in build.objects:
+            stream.write(f"sv_studio: native object {obj}\n")
+        stream.write(f"sv_studio: native executable {executable}\n")
+        if cfg.incremental:
+            if cfg.native_partition:
+                stream.write(f"sv_studio: objects {len(build.objects) - build.compiled_count} reused, "
+                             f"{build.compiled_count} compiled, "
+                             f"link {'reused' if build.link_reused else 'performed'}\n")
+            else:
+                stream.write(f"sv_studio: object {'reused' if build.object_reused else 'compiled'}, "
+                             f"link {'reused' if build.link_reused else 'performed'}\n")
+        stream.flush()
+        if run:
+            try:
+                result = subprocess.run([str(executable)], capture_output=True, text=True, timeout=120)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                stream.write(f"native: error running executable: {exc}\n")
+                return 1
+            stream.write(result.stdout)
+            stream.write(result.stderr)
+            stream.flush()
+            return result.returncode
+    return 0
+
+
 def vcs_main(argv: Iterable[str] | None = None) -> int:
     try:
         cfg = parse_options(argv if argv is not None else sys.argv[1:])
@@ -508,6 +580,8 @@ def vcs_main(argv: Iterable[str] | None = None) -> int:
     if "--help-requested" in cfg.files or "--version-requested" in cfg.files:
         sys.stdout.write(HELP)
         return 0
+    if cfg.native:
+        return native_main(cfg, run=cfg.run_after_compile)
     output = Path(cfg.output).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     snapshot_path = output.parent / (output.name + SNAPSHOT_SUFFIX)
@@ -591,6 +665,8 @@ def run_main(argv: Iterable[str] | None = None) -> int:
     if not cfg.files:
         sys.stderr.write("svstudio: no source files given\n")
         return 2
+    if cfg.native:
+        return native_main(cfg, run=True)
     with ExitStack() as stack:
         stream = make_output(cfg)
         if hasattr(stream, "close") and stream is not sys.stdout:

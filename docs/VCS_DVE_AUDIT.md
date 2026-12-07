@@ -20,11 +20,11 @@ source-side fixes in this session, the same probe suite now reports:
 
 | Targeted probes (source, post-fix) | Count |
 | --- | ---: |
-| Matched the specific expectation | 35 |
-| Rejected required syntax/commands or unsupported format | 9 |
+| Matched the specific expectation | 38 |
+| Rejected required syntax/commands or unsupported format | 7 |
 | Accepted without implementing the requested tool option | 1 |
 | Mismatch / timeout | 0 |
-| Total | 45 |
+| Total | 46 |
 
 The installed Windows binaries were **not rebuilt** during this session; they
 still correspond to the earlier audit behavior until rebuilt/reinstalled.
@@ -57,6 +57,34 @@ module resolution, and added `library_file_cli` and `library_extension_cli`.
 All three MATCH. Source suite: 106 passing tests (7 library CLI regressions).
 Strict source audit: 35 MATCH, 9 REJECTED, 1 UNVERIFIED_ACCEPTANCE (45
 probes). No installed binary rebuild or licensed VCS differential run.
+
+2026-12-06 native milestone: an opt-in checked two-state subset generates C,
+links a native PE executable and COFF object, and runs without source/Python.
+Five tests (including real Windows artifact inspection using a temporary Zig
+toolchain) bring the full suite to 111 passing tests. This is not a VCS
+reference comparison and does not change the 45 source audit probe counts.
+The installed Windows release still lacks this backend and does not bundle
+the compiler. See `docs/NATIVE_COMPILATION.md` for explicit limits.
+
+2026-12-07 package milestone: constant-only package declarations, module and
+file-local unit imports, and qualified constant references make `package_import`
+MATCH. Current strict source audit: 36 MATCH, 8 REJECTED, 1
+UNVERIFIED_ACCEPTANCE (45 probes). Full source suite: 118 tests passed.
+Installed binaries were not rebuilt; package types/routines and full
+compilation-unit semantics remain missing. See `docs/PACKAGES.md`.
+
+2026-12-07 interface milestone: instance scopes now hold real signals and
+processes; the `interface` audit probe moved REJECTED → MATCH. Current source
+audit: 37 MATCH, 7 REJECTED, 1 UNVERIFIED_ACCEPTANCE (45 probes). Source suite:
+121 passed. Modports, virtual interfaces and interface-typed module ports are
+still unsupported; installed binaries not rebuilt. See `docs/INTERFACES.md`.
+
+2026-12-07 class milestone: added real object handles, independent integral
+fields, inheritance and virtual/nonvirtual method dispatch. A new
+`class_handles_virtual` probe MATCH; `class_randomization` remains REJECTED
+because constrained randomization is not implemented. Current source audit:
+38 MATCH, 7 REJECTED, 1 UNVERIFIED_ACCEPTANCE (46 probes). Source suite:
+129 tests passed. Installed binaries were not rebuilt. See `docs/CLASSES.md`.
 
 ### Reproducible evidence
 
@@ -139,7 +167,7 @@ Status meanings:
 | Multiple root modules and config/library binding | Missing/partial | `select_top` picks one candidate; no config/library resolver |
 | Library directories/files (`-y`, `-v`, `+libext`) | Partial | On-demand recursive resolution; 3 matching probes and 7 CLI regressions. See `docs/LIBRARIES.md` for unsupported library semantics |
 | Native C/object/executable generation | Missing | JSON source/options snapshots and Python/frozen-runtime launchers |
-| Incremental/partition/distributed compilation | Missing | `-Mupdate` ignored; no native compilation cache or worker pipeline |
+| Incremental/partition/distributed compilation | Partial | Opt-in native object reuse and per-process object partitioning; no HDL front-end cache or distributed workers |
 | Four-state defaults and two-state coercion | Broken | A03 |
 | Integer types, real/shortreal/realtime | Broken/partial | A03; reals stored as vectors; `$realtime` returns integer time |
 | Signedness, expression sizing and arithmetic | Broken/partial | A08; evaluator does not preserve all context/signed semantics |
@@ -148,11 +176,11 @@ Status meanings:
 | Dynamic/associative arrays and queues | Partial | 2026-12-05: allocation/copy/indexing, queue operations, integer/string associative keys/traversal, foreach and change events; 3 audit probes match, 13 runtime regressions. See `docs/ARRAYS.md` for remaining gaps |
 | Structs, unions, enums and typedefs | Partial | `struct_enum` probe MATCH; module-scoped integral typedefs, enums and packed aggregates; remaining limitations in `docs/USER_TYPES.md` |
 | Strings and string methods | Missing/partial | Literal byte vectors; no full SV string datatype/method system |
-| Packages, imports and compilation-unit semantics | Missing | `package_import`; package declarations skipped by parser |
-| Interfaces, modports, virtual interfaces | Missing | `interface`; no AST/runtime support |
-| Classes/inheritance/polymorphism | Missing | `class_randomization`; no object model |
+| Packages, imports and compilation-unit semantics | Partial | `package_import` MATCH; constant-only packages and file-local imports; no package types/routines or complete unit semantics |
+| Interfaces, modports, virtual interfaces | Partial | `interface` MATCH for hierarchical instances and signals; modports, virtual interfaces and interface-typed module ports missing |
+| Classes/inheritance/polymorphism | Partial | `class_handles_virtual` MATCH, object handles and virtual dispatch tested; `class_randomization` REJECTED and major class semantics missing |
 | Constraints/rand/randc/randomize | Missing | No solver; random system functions are not constrained randomization |
-| UVM libraries and methodology support | Missing | Class/interface/package prerequisites missing; no UVM acceptance suite |
+| UVM libraries and methodology support | Missing | Basic class/interface/package subsets do not provide UVM runtime, phases, TLM, sequences or constraints |
 | Tasks/functions, lifetime and argument directions | Partial/broken | Basic routines exist; task delays lost; no complete automatic/static/ref semantics |
 | Sequential blocks/if/case/loops | Partial | Existing tests; A07; no full unique/priority semantics |
 | Fork/join/join_any/join_none and process control | Missing | `fork_join`; no process-group runtime |

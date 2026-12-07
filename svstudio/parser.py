@@ -52,12 +52,16 @@ class ParsedPorts:
 
 class Parser:
     def __init__(self, tokens: list[Token], diag: DiagnosticBag | None = None,
-                 default_nettype: str = "wire"):
+                 default_nettype: str = "wire", class_names: set[str] | None = None):
         self.tokens = tokens
         self.diag = diag if diag is not None else DiagnosticBag()
         self.default_nettype = default_nettype
         self.pos = 0
         self.typedef_names: set[str] = set()
+        self.class_names: set[str] = set(class_names or ())
+        self.class_names.update(tokens[index + 1].text
+                                for index, token in enumerate(tokens[:-1])
+                                if token.text == "class" and tokens[index + 1].kind == "ident")
 
     # ------------------------------------------------------------------ #
     # Token helpers
@@ -103,15 +107,35 @@ class Parser:
     # ------------------------------------------------------------------ #
     def parse_source(self, filename: str) -> A.SourceFile:
         source = A.SourceFile(filename=filename, loc=self.peek().loc)
+        unit_imports: list[A.ImportDecl] = []
         while self.peek().kind != "eof":
-            if self.at("module"):
+            if self.at("module") or self.at("interface"):
+                module_kind = self.peek().text
                 try:
-                    source.modules.append(self.parse_module())
+                    module = self.parse_module(module_kind)
+                    module.imports = [*unit_imports, *module.imports]
+                    source.modules.append(module)
                 except ParseError as exc:
                     self.report(exc)
-                    self.recover_module()
+                    self.recover_module("endmodule" if module_kind == "module" else "endinterface")
             elif self.at("package"):
-                self.skip_balanced("package", "endpackage")
+                try:
+                    source.packages.append(self.parse_package())
+                except ParseError as exc:
+                    self.report(exc)
+                    self.skip_balanced_remainder("endpackage")
+            elif self.at("class"):
+                try:
+                    source.classes.append(self.parse_class())
+                except ParseError as exc:
+                    self.report(exc)
+                    self.skip_balanced_remainder("endclass")
+            elif self.at("import"):
+                try:
+                    unit_imports.extend(self.parse_imports())
+                except ParseError as exc:
+                    self.report(exc)
+                    self.skip_to_semicolon()
             elif self.at("`default_nettype") or self.at(";"):
                 self.advance()
             else:
@@ -122,12 +146,12 @@ class Parser:
     def report(self, exc: ParseError) -> None:
         self.diag.error(exc.message, exc.token.loc)
 
-    def recover_module(self) -> None:
+    def recover_module(self, end_token: str = "endmodule") -> None:
         depth = 0
         while self.peek().kind != "eof":
-            if self.at("module"):
+            if self.at("module") or self.at("interface"):
                 depth += 1
-            elif self.at("endmodule"):
+            elif self.at(end_token):
                 if depth == 0:
                     self.advance()
                     return
@@ -144,11 +168,69 @@ class Parser:
                 depth -= 1
             self.advance()
 
+    def skip_balanced_remainder(self, end: str) -> None:
+        while self.peek().kind != "eof" and not self.at(end):
+            self.advance()
+        self.accept(end)
+
+    def parse_imports(self) -> list[A.ImportDecl]:
+        start = self.expect("import")
+        imports = []
+        while True:
+            package = self.expect_ident().text
+            self.expect("::")
+            member = self.advance().text if self.at("*") else self.expect_ident().text
+            imports.append(A.ImportDecl(package=package, member=member, loc=start.loc))
+            if not self.accept(","):
+                break
+        self.expect(";")
+        return imports
+
+    def parse_package(self) -> A.PackageDef:
+        start = self.expect("package")
+        name = self.expect_ident().text
+        self.expect(";")
+        params = []
+        while self.peek().kind != "eof" and not self.at("endpackage"):
+            if not self.at("parameter") and not self.at("localparam"):
+                raise ParseError("only parameter/localparam package items are supported", self.peek())
+            params.extend(self.parse_parameter_declaration())
+        self.expect("endpackage")
+        self.accept(":")
+        if self.peek().text == name:
+            self.advance()
+        return A.PackageDef(name=name, params=params, loc=start.loc)
+
+    def parse_class(self) -> A.ClassDef:
+        start = self.expect("class")
+        name = self.expect_ident().text
+        base = ""
+        if self.accept("extends"):
+            base = self.expect_ident().text
+        self.expect(";")
+        fields: list[A.Decl] = []
+        methods: list[A.FunctionDecl] = []
+        while self.peek().kind != "eof" and not self.at("endclass"):
+            virtual = self.accept("virtual") is not None
+            if self.at("function"):
+                method = self.parse_function_or_task()
+                method.virtual = virtual
+                methods.append(method)
+            elif not virtual and self.starts_type():
+                fields.extend(self.parse_net_declaration())
+            else:
+                raise ParseError("unsupported class member (methods and integral fields only)", self.peek())
+        self.expect("endclass")
+        self.accept(":")
+        if self.peek().text == name:
+            self.advance()
+        return A.ClassDef(name=name, base=base, fields=fields, methods=methods, loc=start.loc)
+
     # ------------------------------------------------------------------ #
     # Modules
     # ------------------------------------------------------------------ #
-    def parse_module(self) -> A.ModuleDef:
-        start = self.expect("module")
+    def parse_module(self, kind: str = "module") -> A.ModuleDef:
+        start = self.expect(kind)
         self.typedef_names = set()
         name = self.expect_ident().text
         params: list[A.ParamDecl] = []
@@ -159,7 +241,8 @@ class Parser:
             ports = self.parse_port_list()
         self.expect(";")
         items: list[A.ModuleItem] = []
-        while self.peek().kind != "eof" and not self.at("endmodule"):
+        end_token = "endmodule" if kind == "module" else "endinterface"
+        while self.peek().kind != "eof" and not self.at(end_token):
             before = self.pos
             try:
                 items.extend(self.parse_module_item())
@@ -168,8 +251,8 @@ class Parser:
                 self.skip_to_semicolon()
             if self.pos == before:
                 self.advance()
-        self.expect("endmodule")
-        return A.ModuleDef(name=name, params=params, ports=ports, items=items, loc=start.loc,
+        self.expect(end_token)
+        return A.ModuleDef(name=name, kind=kind, params=params, ports=ports, items=items, loc=start.loc,
                            timescale=start.timescale)
 
     def parse_parameter_port_list(self) -> list[A.ParamDecl]:
@@ -256,6 +339,12 @@ class Parser:
 
     def parse_module_item(self) -> list[A.ModuleItem]:
         token = self.peek()
+        if token.text == "import":
+            return self.parse_imports()
+        if token.text == "modport":
+            raise ParseError("modport declarations are not implemented", token)
+        if token.text == "virtual":
+            raise ParseError("virtual interfaces are not implemented", token)
         if token.text == "typedef":
             return [self.parse_typedef()]
         if token.text in ("parameter", "localparam"):
@@ -346,6 +435,8 @@ class Parser:
 
     def starts_type(self, offset: int = 0) -> bool:
         token = self.peek(offset)
+        if token.text in self.class_names:
+            return self.peek(offset + 1).kind in ("ident", "keyword")
         if token.text in NET_TYPES or token.text in DECL_MODIFIERS or token.text in ("struct", "union", "enum"):
             return True
         if token.text not in self.typedef_names:
@@ -426,6 +517,9 @@ class Parser:
             kind = "user_type"
             while self.at("signed") or self.at("unsigned"):
                 signed = self.advance().text == "signed"
+        elif self.peek().text in self.class_names:
+            type_name = self.advance().text
+            kind = "class"
         else:
             kind = ""
             while self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
@@ -1061,6 +1155,13 @@ class Parser:
     def parse_primary(self) -> A.Expr:
         token = self.peek()
         if self.accept("new"):
+            if self.accept("("):
+                if not self.at(")"):
+                    raise ParseError("class constructor arguments are not implemented", self.peek())
+                self.expect(")")
+                return A.NewObject(loc=token.loc)
+            if not self.at("["):
+                return A.NewObject(loc=token.loc)
             self.expect("[")
             size = self.parse_expression()
             self.expect("]")
@@ -1087,14 +1188,17 @@ class Parser:
         if token.kind in ("ident", "keyword"):
             self.advance()
             name = token.text
+            if name == "null":
+                return A.NullObject(loc=token.loc)
             if name == "$":
                 return A.Identifier(name=name, loc=token.loc)
             if name.startswith("$"):
                 # System tasks/functions are always calls, even with no
                 # parentheses (e.g. ``$finish;`` and ``$time``).
                 return A.Call(name=name, args=[], loc=token.loc)
-            while self.accept("."):
-                name += "." + self.expect_ident().text
+            while self.at(".") or self.at("::"):
+                delimiter = self.advance().text
+                name += delimiter + self.expect_ident().text
             return A.Identifier(name=name, loc=token.loc,
                                 default_nettype=token.default_nettype or self.default_nettype)
         if self.accept("{"):
