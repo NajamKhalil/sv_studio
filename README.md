@@ -39,8 +39,10 @@ Passing the current test suite does not establish VCS compatibility.
   modports and virtual interfaces remain unsupported.
   See [interface limitations](docs/INTERFACES.md).
 - Basic class handles, integral fields, inheritance and virtual method
-  dispatch. No constrained randomization or UVM.
+  dispatch. Bounded class-constraint solving for small integral `rand` fields;
+  no general solver or UVM.
   See [class limitations](docs/CLASSES.md).
+  See [randomization limits](docs/RANDOMIZATION.md).
 - On-demand module lookup through `-y`, `-v`, and `+libext` in run/compile
   and snapshot workflows. See [library resolution limits](docs/LIBRARIES.md).
 - Opt-in `--native` compilation of a checked two-state subset into a real C
@@ -388,7 +390,7 @@ The parser and elaborator currently cover:
 This is an alpha implementation. Notable gaps include:
 
 - No synthesis, linting, or formal verification
-- Full interfaces and class semantics, UVM, constrained randomization, and
+- Full interfaces and class semantics, UVM, general constrained randomization, and
   most advanced SVA are not implemented
 - Real/floating-point arithmetic is approximated with integer vectors
 - Generate `case` and unresolved branch labels are simplified

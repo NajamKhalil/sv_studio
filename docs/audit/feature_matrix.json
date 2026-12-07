@@ -124,12 +124,12 @@
         {
           "name": "Classes, inheritance, polymorphism",
           "status": "partial",
-          "note": "Basic class object model: default new(), null/alias handles, typed base/derived assignment, integral fields, inheritance, input-argument methods, nonvirtual static dispatch and virtual override dispatch. class_handles_virtual audit MATCH and 8 focused tests. No constructors with arguments, class arrays, access control, static members, full method/task semantics or UVM; class_randomization remains REJECTED. See docs/CLASSES.md."
+          "note": "Basic class object model: default new(), null/alias handles, typed base/derived assignment, integral fields, inheritance, input-argument methods, nonvirtual static dispatch and virtual override dispatch. class_handles_virtual and bounded class_randomization audit probes MATCH. No constructors with arguments, class arrays, access control, static members, full method/task semantics or UVM. See docs/CLASSES.md."
         },
         {
           "name": "Constrained randomization / randomize()",
-          "status": "missing",
-          "note": "No constraint solver; $random is not constrained randomization."
+          "status": "partial",
+          "note": "Bounded exhaustive constraint solver for class integral rand fields (up to 12 bits or wide direct equality anchors), conjunctions of supported pure Boolean/arithmetic comparisons, inherited constraints, seeded random selection and unconstrained randc <=8 bits; unsatisfiable returns 0 without changing fields. class_randomization audit MATCH and 5 focused tests. No complete IEEE solver, solve/before, inside/dist, arrays, inline constraints or uniform sampling. See docs/RANDOMIZATION.md."
         },
         {
           "name": "UVM libraries and methodology",

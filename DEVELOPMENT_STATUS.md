@@ -17,6 +17,30 @@ Last updated: 2026-12-07.
 
 ## Current work
 
+### 2026-12-07: bounded class constraint solving
+
+- Implemented a bounded exhaustive solver for integral class `rand` fields:
+  pure Boolean/arithmetic constraints, multiple variables, inherited
+  constraints, seeded choice and UNSAT return `0` without modifying fields.
+  Direct equality anchors support otherwise-large (<=32-bit) fields;
+  unanchored fields >12 bits, >100k search candidates and unsupported
+  constraint syntax fail explicitly rather than returning a false answer.
+  Unconstrained `randc` fields <=8 bits cycle through all values.
+- Existing `class_randomization` audit changed REJECTED → MATCH, alongside
+  `class_handles_virtual`. Current source audit: **39 MATCH, 6 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across 46 probes; strict audit still fails for
+  other gaps. Randomization-focused tests: **5 passed**. Full suite:
+  **134 passed** with external Zig configured; status freshness check passed.
+  Installed Windows application not rebuilt.
+- Matrix Missing → Partial, with exact limits in `docs/RANDOMIZATION.md`.
+  Missing: full constraint language (`inside`, `dist`, `solve before`,
+  inline constraints, soft constraints, arrays), scalable solver, uniform
+  solution distribution and VCS seed parity. Next: add richer constraint
+  forms and a complete solver, verify with licensed VCS and an installed
+  standalone build. Include `svstudio/objects.py`,
+  `svstudio/randomization.py` and their tests/docs when committing this
+  milestone; tracked source changes alone are not a usable release.
+
 ### 2026-12-07: class handles, inheritance and method dispatch
 
 - Added a real class object model for a checked subset: independent
@@ -30,10 +54,14 @@ Last updated: 2026-12-07.
   remains REJECTED (no `rand`/constraint solver). Source audit now
   **38 MATCH, 7 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **46 probes**;
   strict audit still fails for other gaps. Class-focused suite: **8 passed**.
-  Full suite and status freshness check pending. Installed Windows package
-  not rebuilt or audited.
+  Full suite: **129 passed** with external Zig configured; status freshness
+  check passed. Installed Windows package not rebuilt or audited.
 - Matrix Missing → Partial; `docs/CLASSES.md` lists missing constructors,
   UVM, randomization, class arrays/ports, event tracking and native support.
+  During verification, commit `22aa2bb` appeared in the working tree with
+  tracked source edits but without new files including `svstudio/objects.py`,
+  `tests/test_classes.py` and the new feature-limit docs. Those files remain
+  untracked; the committed tree alone is not a complete class implementation.
   Next: implement class constructors and broader type/handle locations,
   class task scheduling, visibility rules and object inspection separately;
   add a constrained-randomization solver before accepting its audit probe.

@@ -326,6 +326,8 @@ class Evaluator:
 
     def eval_call(self, expr: A.Call) -> Bits:
         name = expr.name
+        if name == "std::randomize":
+            raise ValueError(f"{expr.loc}: std::randomize is not implemented")
         if "." in name:
             owner, method = name.rsplit(".", 1)
             handle = self.scope.object_handle(owner)
@@ -333,6 +335,11 @@ class Evaluator:
                 obj, static_type = handle
                 if obj is None:
                     raise ValueError(f"{expr.loc}: method call through null class handle {owner!r}")
+                if method == "randomize":
+                    if expr.args:
+                        raise ValueError(f"{expr.loc}: inline randomize arguments are not implemented")
+                    from .randomization import randomize_object
+                    return Bits("1" if randomize_object(obj, self.scope, self.kernel) else "0")
                 from .objects import resolve_method
                 definition = resolve_method(self.scope.instance.design.classes,
                                             obj.class_name, static_type, method)

@@ -212,6 +212,28 @@ class Elaborator:
                         decl.array is not None or decl.container or decl.type_name or decl.type_spec):
                     self.diag.error("only integral scalar/vector class fields are supported", decl.loc)
         self.diag.raise_if_errors()
+        from .objects import lineage
+        from .randomization import constraint_references
+        for cls in classes.values():
+            inherited = lineage(classes, cls.name)
+            names: set[str] = set()
+            for parent in inherited:
+                for decl in parent.fields:
+                    for name in decl.names:
+                        if name in names:
+                            self.diag.error(f"class field shadowing {name!r} is not implemented",
+                                            decl.loc)
+                        names.add(name)
+            if any(decl.random_mode == "randc" for parent in inherited for decl in parent.fields):
+                if any(parent.constraints for parent in inherited):
+                    self.diag.error("randc with constraints is not implemented", cls.loc)
+            for constraint in cls.constraints:
+                for expr in constraint.expressions:
+                    try:
+                        constraint_references(expr, names)
+                    except ValueError as exc:
+                        self.diag.error(str(exc), expr.loc)
+        self.diag.raise_if_errors()
         if not self.modules:
             self.diag.error("no modules found in the source files")
             raise ValueError("no modules found")

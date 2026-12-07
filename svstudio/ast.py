@@ -298,6 +298,7 @@ class Decl(ModuleItem):
     bound: Expr | None = None
     type_name: str = ""
     type_spec: "TypeSpec | None" = None
+    random_mode: str = ""
 
 
 @dataclass
@@ -419,6 +420,13 @@ class ClassDef(Node):
     base: str = ""
     fields: list[Decl] = field(default_factory=list)
     methods: list[FunctionDecl] = field(default_factory=list)
+    constraints: list["ConstraintDecl"] = field(default_factory=list)
+
+
+@dataclass
+class ConstraintDecl(Node):
+    name: str = ""
+    expressions: list[Expr] = field(default_factory=list)
 
 
 @dataclass

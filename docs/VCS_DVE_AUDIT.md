@@ -20,8 +20,8 @@ source-side fixes in this session, the same probe suite now reports:
 
 | Targeted probes (source, post-fix) | Count |
 | --- | ---: |
-| Matched the specific expectation | 38 |
-| Rejected required syntax/commands or unsupported format | 7 |
+| Matched the specific expectation | 39 |
+| Rejected required syntax/commands or unsupported format | 6 |
 | Accepted without implementing the requested tool option | 1 |
 | Mismatch / timeout | 0 |
 | Total | 46 |
@@ -85,6 +85,14 @@ fields, inheritance and virtual/nonvirtual method dispatch. A new
 because constrained randomization is not implemented. Current source audit:
 38 MATCH, 7 REJECTED, 1 UNVERIFIED_ACCEPTANCE (46 probes). Source suite:
 129 tests passed. Installed binaries were not rebuilt. See `docs/CLASSES.md`.
+
+2026-12-07 randomization milestone: a bounded exhaustive solver supports
+small integral class `rand` fields, pure constraints, unsatisfiable outcomes,
+inherited constraints and unconstrained `randc`. The existing
+`class_randomization` probe now MATCH. Current source audit: 39 MATCH,
+6 REJECTED, 1 UNVERIFIED_ACCEPTANCE (46 probes). Full source suite:
+134 tests passed. No licensed VCS differential run or installed binary
+rebuild; solver limits are in `docs/RANDOMIZATION.md`.
 
 ### Reproducible evidence
 
@@ -178,8 +186,8 @@ Status meanings:
 | Strings and string methods | Missing/partial | Literal byte vectors; no full SV string datatype/method system |
 | Packages, imports and compilation-unit semantics | Partial | `package_import` MATCH; constant-only packages and file-local imports; no package types/routines or complete unit semantics |
 | Interfaces, modports, virtual interfaces | Partial | `interface` MATCH for hierarchical instances and signals; modports, virtual interfaces and interface-typed module ports missing |
-| Classes/inheritance/polymorphism | Partial | `class_handles_virtual` MATCH, object handles and virtual dispatch tested; `class_randomization` REJECTED and major class semantics missing |
-| Constraints/rand/randc/randomize | Missing | No solver; random system functions are not constrained randomization |
+| Classes/inheritance/polymorphism | Partial | `class_handles_virtual` and narrow `class_randomization` MATCH; major class semantics and UVM still missing |
+| Constraints/rand/randc/randomize | Partial | Bounded finite solver, seeded `rand`, unconstrained small `randc`; no general constraint language or IEEE/VCS solver parity |
 | UVM libraries and methodology support | Missing | Basic class/interface/package subsets do not provide UVM runtime, phases, TLM, sequences or constraints |
 | Tasks/functions, lifetime and argument directions | Partial/broken | Basic routines exist; task delays lost; no complete automatic/static/ref semantics |
 | Sequential blocks/if/case/loops | Partial | Existing tests; A07; no full unique/priority semantics |

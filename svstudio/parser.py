@@ -210,12 +210,30 @@ class Parser:
         self.expect(";")
         fields: list[A.Decl] = []
         methods: list[A.FunctionDecl] = []
+        constraints: list[A.ConstraintDecl] = []
         while self.peek().kind != "eof" and not self.at("endclass"):
             virtual = self.accept("virtual") is not None
             if self.at("function"):
                 method = self.parse_function_or_task()
                 method.virtual = virtual
                 methods.append(method)
+            elif not virtual and self.at("constraint"):
+                start = self.advance()
+                constraint_name = self.expect_ident().text
+                self.expect("{")
+                expressions = []
+                while not self.at("}") and self.peek().kind != "eof":
+                    expressions.append(self.parse_expression())
+                    self.expect(";")
+                self.expect("}")
+                constraints.append(A.ConstraintDecl(name=constraint_name,
+                                                    expressions=expressions, loc=start.loc))
+            elif not virtual and (self.at("rand") or self.at("randc")):
+                mode = self.advance().text
+                declarations = self.parse_net_declaration()
+                for decl in declarations:
+                    decl.random_mode = mode
+                fields.extend(declarations)
             elif not virtual and self.starts_type():
                 fields.extend(self.parse_net_declaration())
             else:
@@ -224,7 +242,8 @@ class Parser:
         self.accept(":")
         if self.peek().text == name:
             self.advance()
-        return A.ClassDef(name=name, base=base, fields=fields, methods=methods, loc=start.loc)
+        return A.ClassDef(name=name, base=base, fields=fields, methods=methods,
+                          constraints=constraints, loc=start.loc)
 
     # ------------------------------------------------------------------ #
     # Modules
