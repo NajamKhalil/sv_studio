@@ -334,6 +334,62 @@ def call_system_task(
                 handle.close()
         return Bits("0")
 
+    if name in ("$readmemh", "$readmemb"):
+        if kernel is None or call_expr is None or len(call_expr.args) < 2:
+            return Bits("0")
+        from .expressions import Evaluator
+        from pathlib import Path
+        ev = Evaluator(scope, kernel)
+        filename = decode_string(ev.eval(call_expr.args[0]))
+        target_expr = call_expr.args[1]
+        mem = None
+        if isinstance(target_expr, A.Identifier):
+            mem = scope.resolve_memory(target_expr.name)
+        if mem is None:
+            raise ValueError(f"{name} target must be a memory at {loc}")
+        start = None
+        finish = None
+        if len(call_expr.args) > 2:
+            start = ev.eval(call_expr.args[2]).to_int()
+        if len(call_expr.args) > 3:
+            finish = ev.eval(call_expr.args[3]).to_int()
+        if start is None:
+            start = mem.left
+        if finish is None:
+            finish = mem.right
+        file_path = Path(filename)
+        try:
+            content = file_path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise ValueError(f"{name} cannot read {filename!r}: {exc.strerror or exc}") from exc
+        # Strip // and /* */ comments.
+        content = re.sub(r"/\*.*?\*/", " ", content, flags=re.S)
+        content = re.sub(r"//.*", " ", content)
+        tokens = content.replace("\n", " ").replace("\t", " ").split()
+        addr = start
+        step = 1 if start <= finish else -1
+        for token in tokens:
+            if token.startswith("@"):
+                try:
+                    addr = int(token[1:], 16)
+                except ValueError as exc:
+                    raise ValueError(f"{name} invalid address {token!r} at {loc}") from exc
+                continue
+            if name == "$readmemb":
+                if not re.fullmatch(r"[01xXzZ_]+", token):
+                    raise ValueError(f"{name} invalid binary token {token!r} at {loc}")
+                bits = token.replace("_", "")
+            else:
+                if not re.fullmatch(r"[0-9a-fA-FxXzZ_]+", token):
+                    raise ValueError(f"{name} invalid hex token {token!r} at {loc}")
+                bits = "".join("xxxx" if c.lower() == "x" else "zzzz" if c.lower() == "z" else format(int(c, 16), "04b")
+                               for c in token.replace("_", ""))
+            if (step > 0 and addr > finish) or (step < 0 and addr < finish):
+                break
+            mem.write(addr, Bits(bits).resize(mem.width))
+            addr += step
+        return Bits("0")
+
     if name == "$sformatf":
         return encode_string(format_message(args[0] if args else Bits("0"), args[1:], scope))
 

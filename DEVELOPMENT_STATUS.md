@@ -36,6 +36,23 @@ Last updated: 2026-12-08.
   real specify-path delay and pulse handling, SDF cell/interconnect
   annotation and min/typ/max with VCS differential tests.
 
+### 2026-12-08: memory load task subset ($readmemh/$readmemb)
+
+- Added narrow `$readmemh`/`$readmemb` support for declared memories: reads
+  hex/binary token files, supports `@address` and `//`/`/* */` comments, and
+  accepts optional start/finish address arguments. Missing files, invalid
+  tokens, and non-memory targets are diagnosed (no silent success).
+- New `readmemh_load` audit probe MATCHES; `missing_memory_file_diagnostic`
+  remains MATCH. Source audit now **51 MATCH, 7 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across **59** probes. Four focused tests pass;
+  full suite: **163 passed, 5 skipped** with external Zig configured.
+  Installed Windows build not rebuilt.
+- Matrix Missing -> Partial for memory load tasks only. `$writemem*`,
+  hierarchical/plusarg/VCS path semantics, full memory-image edge cases, and
+  VCS differential validation remain missing. `docs/MEMORY_IO.md` records
+  limits. Next: add `$writemem*`/stricter address/range semantics and
+  VCS-differential memory-image cases.
+
 ### 2026-12-08: limited program/reactive scheduling
 
 - Parsed/instantiated program blocks with initial/final processes; program

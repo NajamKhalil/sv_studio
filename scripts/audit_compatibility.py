@@ -66,6 +66,8 @@ CASES = [
          expect_error=True, expected="Unsupported system task must be diagnosed"),
     dict(id="missing_memory_file_diagnostic", body='logic [7:0] mem [0:3]; initial begin $readmemh("missing.hex",mem); $finish; end',
          expect_error=True, expected="Missing memory input must be diagnosed"),
+    dict(id="readmemh_load", source='module tb; reg [7:0] mem [0:1]; initial begin $readmemh("mem.hex",mem); $display("m0=%0h m1=%0h",mem[0],mem[1]); $finish; end endmodule',
+         expected="m0=a m1=1b", files={"mem.hex": "0a\n1b\n"}),
     dict(id="package_import", source='package p; parameter N=7; endpackage\nmodule tb; import p::*; initial begin $display("N=%0d",N); $finish; end endmodule',
          expected="N=7"),
     dict(id="interface", source='interface bus_if; logic a; endinterface\nmodule tb; bus_if b(); initial begin b.a=1; $display("a=%b",b.a); $finish; end endmodule',

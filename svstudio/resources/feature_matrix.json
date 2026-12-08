@@ -208,8 +208,8 @@
         },
         {
           "name": "Memory load tasks ($readmemh/$readmemb)",
-          "status": "missing",
-          "note": "Diagnosed as unsupported (no silent success)."
+          "status": "partial",
+          "note": "Narrow $readmemh/$readmemb support loads hex/binary tokens into declared memories from a file (supports @address and // or /* */ comments). Missing files, invalid tokens, and non-memory targets are diagnosed. No $writemem*, no +start/+finish semantic variants beyond explicit args, no hierarchical paths, no packed multi-dimensional edge cases, and no VCS-differential memory-image validation. See docs/MEMORY_IO.md."
         },
         {
           "name": "Plusarg querying and seeding",
