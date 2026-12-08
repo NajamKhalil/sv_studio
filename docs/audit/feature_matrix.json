@@ -193,8 +193,8 @@
         },
         {
           "name": "Specify / timing checks / SDF / pulse control",
-          "status": "missing",
-          "note": "No implementation."
+          "status": "partial",
+          "note": "A narrow specify block supports constant-limit $setup(data, posedge/negedge ref, limit) and $hold(posedge/negedge ref, data, limit) on declared local signals, reporting source-located nonfatal violations. timing_setup/timing_hold probes MATCH; specify_path remains REJECTED. No specify paths, SDF annotation, timing-check notifiers, complete timing checks, pulse rejection/transport or min:typ:max. See docs/TIMING.md."
         },
         {
           "name": "Force / release / deassign",

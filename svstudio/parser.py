@@ -378,6 +378,10 @@ class Parser:
             raise ParseError("modport declarations are not implemented", token)
         if token.text == "clocking":
             raise ParseError("clocking blocks and clocking skews are not implemented", token)
+        if token.text == "specify":
+            return self.parse_specify()
+        if token.text == "endspecify":
+            raise ParseError("endspecify without specify", token)
         if token.text == "virtual":
             raise ParseError("virtual interfaces are not implemented", token)
         if token.text == "typedef":
@@ -401,7 +405,7 @@ class Parser:
         if token.text == ";":
             self.advance()
             return [A.EmptyItem(loc=token.loc)]
-        if token.text in ("specify", "endspecify", "default_nettype"):
+        if token.text == "default_nettype":
             self.advance()
             return [A.EmptyItem(loc=token.loc)]
         if token.text in ("initial", "always"):
@@ -409,6 +413,41 @@ class Parser:
         if token.kind in ("ident", "keyword") and not token.text.startswith("$"):
             return [self.parse_instance()]
         raise ParseError(f"unsupported module item {token.text!r}", token)
+
+    def parse_specify(self) -> list[A.TimingCheck]:
+        start = self.expect("specify")
+        checks: list[A.TimingCheck] = []
+        while not self.at("endspecify") and self.peek().kind != "eof":
+            task = self.peek()
+            if task.text not in ("$setup", "$hold"):
+                raise ParseError(f"unsupported specify item {task.text!r}", task)
+            self.advance()
+            self.expect("(")
+            if task.text == "$setup":
+                data = self.expect_ident().text
+                self.expect(",")
+                edge = self.accept_any({"posedge", "negedge"})
+                if edge is None:
+                    raise ParseError("timing check reference requires posedge or negedge", self.peek())
+                reference = self.expect_ident().text
+            else:
+                edge = self.accept_any({"posedge", "negedge"})
+                if edge is None:
+                    raise ParseError("timing check reference requires posedge or negedge", self.peek())
+                reference = self.expect_ident().text
+                self.expect(",")
+                data = self.expect_ident().text
+            self.expect(",")
+            limit = self.parse_expression()
+            self.expect(")")
+            self.expect(";")
+            checks.append(A.TimingCheck(kind=task.text[1:], data=data,
+                                        reference=reference, edge=edge.text,
+                                        limit=limit, loc=task.loc))
+        if self.peek().kind == "eof":
+            raise ParseError("unterminated specify block", start)
+        self.expect("endspecify")
+        return checks
 
     def parse_gate_primitive(self) -> list[A.ModuleItem]:
         """Lower simple gate primitives into continuous assignments.

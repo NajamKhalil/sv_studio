@@ -292,6 +292,8 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
                     continue
                 name, sep, value = definition.partition("=")
                 cfg.defines[name] = value if sep else "1"
+        elif token in ("+sdf_verbose", "+sdf_nocheck_celltype", "+pulse_e", "+pulse_r"):
+            raise CliError(f"{token} requires SDF/pulse support, which is not implemented")
         elif token.startswith("+"):
             cfg.plusargs.add(token[1:])
         elif token.startswith("-"):

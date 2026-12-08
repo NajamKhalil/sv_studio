@@ -20,11 +20,11 @@ source-side fixes in this session, the same probe suite now reports:
 
 | Targeted probes (source, post-fix) | Count |
 | --- | ---: |
-| Matched the specific expectation | 48 |
-| Rejected required syntax/commands or unsupported format | 6 |
+| Matched the specific expectation | 50 |
+| Rejected required syntax/commands or unsupported format | 7 |
 | Accepted without implementing the requested tool option | 1 |
 | Mismatch / timeout | 0 |
-| Total | 55 |
+| Total | 58 |
 
 The installed Windows binaries were **not rebuilt** during this session; they
 still correspond to the earlier audit behavior until rebuilt/reinstalled.
@@ -126,6 +126,15 @@ explicit diagnostic. Current source audit: 48 MATCH, 6 REJECTED,
 1 UNVERIFIED_ACCEPTANCE (55 probes). Source suite: 154 passed with external
 Zig configured. Full IEEE regions/clocking remain
 missing; see `docs/SCHEDULING.md`.
+
+2026-12-08 specify timing-check milestone: `$setup` and `$hold` on local
+signals with constant limits produce source-located, nonfatal violation
+warnings. `timing_setup` and `timing_hold` MATCH; `specify_path` is still
+REJECTED. Current source audit: 50 MATCH, 7 REJECTED,
+1 UNVERIFIED_ACCEPTANCE (58 probes). Source suite: 159 passed with external
+Zig configured. SDF annotation, path delays, pulse
+control and the rest of the timing checks remain missing; see
+`docs/TIMING.md`.
 
 ### Reproducible evidence
 
@@ -233,7 +242,7 @@ Status meanings:
 | Timeunit/timeprecision/mixed timescales/fractional delay | Missing/broken | A06; global string units, multiplier loss, no per-instance precision |
 | Gate/switch primitives and UDPs | Missing | `gate_primitive`; no primitive/UDP elaboration |
 | Net strengths, charge storage and resolution varieties | Partial/missing | Basic four-state resolve only; no full strength/trireg model |
-| Specify/timing checks/SDF/pulse/inertial/transport controls | Missing | No implementation; corresponding options absent or treated as plusargs |
+| Specify/timing checks/SDF/pulse/inertial/transport controls | Partial | Narrow `$setup`/`$hold` violation monitors MATCH; specify path probe REJECTED; no SDF or pulse model, known unsupported options rejected |
 | Force/release/deassign | Missing | `force_release`; `Signal.force` is an initialization setter, not persistent force semantics |
 | Finish/stop/final lifecycle | Broken | A05; `$stop` is also treated as termination |
 | System tasks/functions and file I/O | Partial/broken | A01/A02; `$typename` grouped with width-returning functions; incomplete read/format support |

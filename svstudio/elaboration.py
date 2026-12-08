@@ -39,6 +39,7 @@ class Instance:
     procedural_blocks: list[A.ProceduralBlock] = field(default_factory=list)
     continuous_assigns: list[A.ContinuousAssign] = field(default_factory=list)
     assertions: list[A.AssertionStmt] = field(default_factory=list)
+    timing_checks: list[A.TimingCheck] = field(default_factory=list)
 
     typedefs: dict[str, A.TypeSpec] = field(default_factory=dict)
     enum_values: dict[str, Bits] = field(default_factory=dict)
@@ -303,8 +304,9 @@ class Elaborator:
             transform_ast([module.params, module.items], validate_package_reference)
         self.diag.raise_if_errors()
         top = self.create_instance(self.modules[top_name], top_name, None, "", design,
-                                   self.param_overrides, [])
+                                    self.param_overrides, [])
         design.top = top
+        self.diag.raise_if_errors()
         if not self.instances:
             self.diag.error("elaboration produced no instances")
             raise ValueError("elaboration produced no instances")
@@ -689,6 +691,20 @@ class Elaborator:
                     instance.assertions.append(item.assertion)
             elif isinstance(item, A.AssertionStmt):
                 instance.assertions.append(item)
+            elif isinstance(item, A.TimingCheck):
+                if item.data not in instance.signals or item.reference not in instance.signals:
+                    self.diag.error("timing check requires declared data and reference signals",
+                                    item.loc)
+                    continue
+                try:
+                    limit = Evaluator(Scope(instance=instance)).integer(item.limit)
+                except (ValueError, TypeError) as exc:
+                    self.diag.error(f"timing check limit must be constant: {exc}", item.loc)
+                    continue
+                if limit is None or limit < 0:
+                    self.diag.error("timing check limit must be a known nonnegative constant", item.loc)
+                    continue
+                instance.timing_checks.append(item)
             elif isinstance(item, A.FunctionDecl):
                 instance.functions[item.name] = item
             elif isinstance(item, A.TaskDecl):

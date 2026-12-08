@@ -416,6 +416,15 @@ class EmptyItem(ModuleItem):
 
 
 @dataclass
+class TimingCheck(ModuleItem):
+    kind: str = ""  # setup | hold
+    data: str = ""
+    reference: str = ""
+    edge: str = "posedge"
+    limit: Expr | None = None
+
+
+@dataclass
 class ImportDecl(Node):
     package: str = ""
     member: str = "*"

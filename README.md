@@ -33,6 +33,8 @@ Passing the current test suite does not establish VCS compatibility.
   blocking kernel waits. See [synchronization limits](docs/SYNCHRONIZATION.md).
 - Limited program blocks with reactive/re-inactive/re-NBA scheduling; clocking
   blocks and complete IEEE regions remain missing. See [scheduling limits](docs/SCHEDULING.md).
+- Narrow specify `$setup`/`$hold` timing checks with source-located warnings;
+  path delays, SDF and pulse control remain missing. See [timing limits](docs/TIMING.md).
 - Continuous assignments and blocking/nonblocking procedural assignments
 - One-dimensional dynamic arrays, queues and associative arrays: allocation,
   copying, indexing, container methods and `foreach`.

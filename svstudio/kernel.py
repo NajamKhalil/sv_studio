@@ -274,6 +274,8 @@ class Kernel:
         for signal in self.design.all_signals:
             signal.kernel = self
             signal.add_listener(lambda s=signal: self.record_change(s))
+        from .timing import install_timing_checks
+        install_timing_checks(self)
         build_processes(self)
         # Set up command-line VCD dumping before starting processes: an
         # `initial $dumpfile` may run during process startup and should not

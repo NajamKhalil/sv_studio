@@ -17,6 +17,25 @@ Last updated: 2026-12-08.
 
 ## Current work
 
+### 2026-12-08: specify timing-check subset
+
+- Replaced silent `specify` token skipping with a parsed, diagnosed subset:
+  constant-limit `$setup(data, posedge/negedge ref, limit)` and
+  `$hold(posedge/negedge ref, data, limit)` over declared local signals.
+  Runtime monitors issue source-located, nonfatal warnings on violated
+  windows; exact boundaries pass. Unsupported specify paths fail.
+- Known unsupported SDF/pulse switches reject explicitly, and
+  `$sdf_annotate` fails rather than silently succeeding. Two timing probes
+  MATCH, specify path REJECTED; source audit now **50 MATCH, 7 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across **58** probes. Five focused tests pass;
+  full suite: **159 passed** with external Zig configured. Installed Windows
+  build not rebuilt.
+- Matrix Missing → Partial only for the timing-check subset. SDF, path
+  delays, min:typ:max, other timing checks, notifiers and pulse control
+  remain missing; `docs/TIMING.md` records limits. Next: implement
+  real specify-path delay and pulse handling, SDF cell/interconnect
+  annotation and min/typ/max with VCS differential tests.
+
 ### 2026-12-08: limited program/reactive scheduling
 
 - Parsed/instantiated program blocks with initial/final processes; program

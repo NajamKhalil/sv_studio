@@ -34,6 +34,7 @@ class Signal:
         self.forced: Bits | None = None
         self.listeners: list[Callable[[], None]] = []
         self.kernel = None
+        self.last_change_fs: int | None = None
         self.vcd_enabled = True
         default = "z" if kind not in REG_KINDS else ("0" if kind == "bit" else "x")
         start = initial if initial is not None else Bits(default * self.width)
@@ -109,6 +110,8 @@ class Signal:
         self.force_value(value)
 
     def notify(self) -> None:
+        if self.kernel is not None:
+            self.last_change_fs = self.kernel.now
         for callback in list(self.listeners):
             if self.kernel is not None:
                 self.kernel.schedule_active(callback)
