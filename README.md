@@ -27,6 +27,12 @@ Passing the current test suite does not establish VCS compatibility.
 - Hierarchical module elaboration with parameters, ports, and generate blocks
 - `initial`, `always`, `always_ff`, `always_comb`, `always_latch`, and `final`
 - Blocks, `if`, `case`/`casex`/`casez`, `for`, `while`, `repeat`, `forever`
+- Forked processes with `join`, `join_any` and `join_none` (no `wait fork` or
+  `disable fork`). See [process-group limits](docs/FORK_JOIN.md).
+- Named-event waits/triggers, integral mailboxes and counting semaphores with
+  blocking kernel waits. See [synchronization limits](docs/SYNCHRONIZATION.md).
+- Limited program blocks with reactive/re-inactive/re-NBA scheduling; clocking
+  blocks and complete IEEE regions remain missing. See [scheduling limits](docs/SCHEDULING.md).
 - Continuous assignments and blocking/nonblocking procedural assignments
 - One-dimensional dynamic arrays, queues and associative arrays: allocation,
   copying, indexing, container methods and `foreach`.
@@ -40,9 +46,12 @@ Passing the current test suite does not establish VCS compatibility.
   See [interface limitations](docs/INTERFACES.md).
 - Basic class handles, integral fields, inheritance and virtual method
   dispatch. Bounded class-constraint solving for small integral `rand` fields;
-  no general solver or UVM.
+  no general solver.
   See [class limitations](docs/CLASSES.md).
   See [randomization limits](docs/RANDOMIZATION.md).
+- Built-in `uvm_pkg` test-phase subset with `run_test`, build/connect/run
+  callbacks and objections; **not** the complete UVM library.
+  See [UVM limitations](docs/UVM.md).
 - On-demand module lookup through `-y`, `-v`, and `+libext` in run/compile
   and snapshot workflows. See [library resolution limits](docs/LIBRARIES.md).
 - Opt-in `--native` compilation of a checked two-state subset into a real C
@@ -390,7 +399,7 @@ The parser and elaborator currently cover:
 This is an alpha implementation. Notable gaps include:
 
 - No synthesis, linting, or formal verification
-- Full interfaces and class semantics, UVM, general constrained randomization, and
+- Full interfaces and class semantics, complete UVM, general constrained randomization, and
   most advanced SVA are not implemented
 - Real/floating-point arithmetic is approximated with integer vectors
 - Generate `case` and unresolved branch labels are simplified

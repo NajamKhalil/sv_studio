@@ -20,5 +20,6 @@ classes, parameterized classes, class tasks or timed methods, complete
 overriding/access/`super` rules, object-property event sensitivity, VCD/DVE
 object inspection, or native object compilation. The existing
 `class_randomization` now **MATCHES** its narrow expectation, but full class
-randomization and the UVM library are not implemented. This is not general class/UVM
-compatibility.
+randomization and the complete UVM library are not implemented. A narrow
+built-in [UVM test-phase subset](UVM.md) exists, but this is not general
+class/UVM compatibility.

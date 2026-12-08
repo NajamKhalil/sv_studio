@@ -30,6 +30,8 @@ class Instance:
     params: dict[str, Bits] = field(default_factory=dict)
     objects: dict[str, "ClassObject | None"] = field(default_factory=dict)
     object_types: dict[str, str] = field(default_factory=dict)
+    events: dict[str, object] = field(default_factory=dict)
+    resources: dict[str, object] = field(default_factory=dict)
     imported_values: dict[str, Bits] = field(default_factory=dict)
     children: dict[str, "Instance"] = field(default_factory=dict)
     functions: dict[str, A.FunctionDecl] = field(default_factory=dict)
@@ -180,8 +182,24 @@ class Elaborator:
     def elaborate(self) -> Design:
         package_defs: dict[str, A.PackageDef] = {}
         classes: dict[str, A.ClassDef] = {}
+        uses_uvm = any(
+            item.package == "uvm_pkg"
+            for source in self.sources
+            for item in (*source.imports, *(imp for module in source.modules
+                                             for imp in (*module.imports, *module.items)
+                                             if isinstance(imp, A.ImportDecl)))
+        )
+        if uses_uvm:
+            from .uvm import builtin_classes
+            from .uvm import UVM_CLASS_NAMES
+            package_defs["uvm_pkg"] = A.PackageDef(name="uvm_pkg")
+            classes.update((cls.name, cls) for cls in builtin_classes())
         for source in self.sources:
             for cls in source.classes:
+                if (uses_uvm and cls.base in UVM_CLASS_NAMES and
+                        not any(item.package == "uvm_pkg" for item in source.imports)):
+                    self.diag.error(f"class {cls.name!r} requires a local import uvm_pkg::*",
+                                    cls.loc)
                 if cls.name in classes:
                     self.diag.error(f"duplicate class {cls.name!r}", cls.loc)
                 else:
@@ -340,7 +358,8 @@ class Elaborator:
                         self.diag.error(f"ambiguous wildcard import {key!r}", item.loc)
                     wildcard[key] = value
                     origins[key] = item.package
-            elif item.member not in members:
+            elif item.member not in members and not (
+                    item.package == "uvm_pkg" and item.member in instance.design.classes):
                 self.diag.error(f"package {item.package!r} has no constant {item.member!r}", item.loc)
             else:
                 if item.member in explicit and explicit[item.member] != members[item.member]:
@@ -505,6 +524,22 @@ class Elaborator:
                 if name in instance.signals or name in instance.memories:
                     continue
                 if item.kind == "genvar":
+                    continue
+                if item.kind == "event":
+                    if item.init is not None or item.array or item.range:
+                        raise ValueError(f"{item.loc}: event initializers/arrays are unsupported")
+                    from .synchronization import NamedEvent
+                    instance.events[name] = NamedEvent(f"{instance.path}.{name}")
+                    continue
+                if item.kind in ("mailbox", "semaphore"):
+                    from .synchronization import Resource
+                    if not isinstance(item.init, A.NewObject) or len(item.init.args) > 1:
+                        raise ValueError(f"{item.loc}: {item.kind} requires new() or new(count)")
+                    count = (Evaluator(scope).integer(item.init.args[0]) if item.init.args else
+                             (0 if item.kind == "mailbox" else 0))
+                    if count is None:
+                        raise ValueError(f"{item.loc}: {item.kind} count must be known")
+                    instance.resources[name] = Resource(item.kind, count)
                     continue
                 if item.kind == "class":
                     if item.type_name not in instance.design.classes:

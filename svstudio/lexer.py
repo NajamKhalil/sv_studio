@@ -20,7 +20,7 @@ KEYWORDS = frozenset(
     assign deassign force release
     always always_ff always_comb always_latch initial final
     posegde negedge edge
-    begin end fork join join_any join_none
+    begin end fork join join_any join_none event mailbox semaphore
     if else case casez casex endcase unique unique0 priority
     for while repeat forever do break continue return
     function endfunction task endtask

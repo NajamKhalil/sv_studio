@@ -43,7 +43,7 @@ class DelayWait(Wait):
     def install(self, kernel: "Kernel", process: "Process") -> None:
         self.callback = lambda: process.trigger()
         if self.delay_fs == 0:
-            kernel.inactive.append(self.callback)
+            (kernel.re_inactive if process.region == "reactive" else kernel.inactive).append(self.callback)
         else:
             kernel.schedule_at(kernel.now + self.delay_fs, self.callback)
 
@@ -97,15 +97,62 @@ class EventWait(Wait):
         self.callbacks.clear()
 
 
+class ProcessGroup:
+    """Completion state shared by child processes of one fork statement."""
+
+    def __init__(self, total: int):
+        self.total = total
+        self.completed = 0
+        self.listeners: list[Callable[[], None]] = []
+
+    def child_done(self) -> None:
+        self.completed += 1
+        for callback in list(self.listeners):
+            callback()
+
+
+class GroupWait(Wait):
+    def __init__(self, group: ProcessGroup, any_child: bool):
+        self.group = group
+        self.any_child = any_child
+        self.callback: Callable[[], None] | None = None
+        self.notified = False
+
+    def ready(self) -> bool:
+        return self.group.completed >= (1 if self.any_child else self.group.total)
+
+    def install(self, kernel: "Kernel", process: "Process") -> None:
+        def notify() -> None:
+            if self.ready() and not self.notified:
+                self.notified = True
+                kernel.schedule_active(process.trigger)
+
+        self.callback = notify
+        self.group.listeners.append(notify)
+        notify()
+
+    def uninstall(self, kernel: "Kernel", process: "Process") -> None:
+        if self.callback in self.group.listeners:
+            self.group.listeners.remove(self.callback)
+
+
 class Process:
     """A coroutine representing an always/initial/continuous-assign process."""
 
-    def __init__(self, kernel: "Kernel", name: str, generator):
+    def __init__(self, kernel: "Kernel", name: str, generator,
+                 on_done: Callable[[], None] | None = None, region: str = "active"):
         self.kernel = kernel
         self.name = name
         self.generator = generator
         self.wait: Wait | None = None
         self.finished = False
+        self.on_done = on_done
+        self.region = region
+
+    def complete(self) -> None:
+        self.finished = True
+        if self.on_done is not None:
+            self.on_done()
 
     def start(self) -> None:
         self.step()
@@ -116,15 +163,19 @@ class Process:
         if self.wait is not None:
             self.wait.uninstall(self.kernel, self)
             self.wait = None
+        previous = self.kernel.current_region
+        self.kernel.current_region = self.region
         try:
             resumed = self.generator.send(value)
         except StopIteration:
-            self.finished = True
+            self.complete()
             return
         except Exception as exc:  # keep one broken process from killing the run
             self.kernel.report_error(f"process {self.name}: {type(exc).__name__}: {exc}")
-            self.finished = True
+            self.complete()
             return
+        finally:
+            self.kernel.current_region = previous
         self.suspend(resumed)
 
     def trigger(self, value=None) -> None:
@@ -133,14 +184,14 @@ class Process:
         if self.wait is not None:
             self.wait.uninstall(self.kernel, self)
             self.wait = None
-        self.kernel.schedule_active(lambda: self.step(value))
+        self.kernel.schedule_process(self.region, lambda: self.step(value))
 
     def suspend(self, resumed) -> None:
         if isinstance(resumed, Wait):
             self.wait = resumed
             resumed.install(self.kernel, self)
         else:
-            self.kernel.schedule_active(self.step)
+            self.kernel.schedule_process(self.region, self.step)
 
 
 class Kernel:
@@ -152,6 +203,10 @@ class Kernel:
         self.now = 0  # femtoseconds
         self.active: deque[Callable[[], None]] = deque()
         self.inactive: deque[Callable[[], None]] = deque()
+        self.reactive: deque[Callable[[], None]] = deque()
+        self.re_inactive: deque[Callable[[], None]] = deque()
+        self.re_nba: deque[Callable[[], None]] = deque()
+        self.current_region = "active"
         self.postponed: deque[Callable[[], None]] = deque()
         self.finalizers = []
         self.finalizing = False
@@ -187,8 +242,11 @@ class Kernel:
     def schedule_active(self, callback: Callable[[], None]) -> None:
         self.active.append(callback)
 
+    def schedule_process(self, region: str, callback: Callable[[], None]) -> None:
+        (self.reactive if region == "reactive" else self.active).append(callback)
+
     def schedule_nba(self, callback: Callable[[], None]) -> None:
-        self.nba.append(callback)
+        (self.re_nba if self.current_region == "reactive" else self.nba).append(callback)
 
     def schedule_at(self, when: int, callback: Callable[[], None]) -> None:
         heapq.heappush(self.delayed, (when, next(self._event_counter), callback))
@@ -227,7 +285,10 @@ class Kernel:
             self.vcd.dump_header()
             self.vcd.dump_values(0, self.design.all_signals)
         for process in list(self.processes):
-            process.start()
+            if process.region == "reactive":
+                self.reactive.append(process.start)
+            else:
+                process.start()
 
     def record_change(self, signal: Signal) -> None:
         self.changed_signals.add(signal)
@@ -274,6 +335,21 @@ class Kernel:
                 self.nba.clear()
                 for callback in callbacks:
                     callback()
+            elif self.reactive:
+                self._delta_steps += 1
+                if self._delta_steps > self.max_delta_steps:
+                    self.report_error("delta-cycle limit exceeded; possible reactive oscillation")
+                    self.finished = True
+                    return False
+                self.reactive.popleft()()
+            elif self.re_inactive:
+                self.reactive.extend(self.re_inactive)
+                self.re_inactive.clear()
+            elif self.re_nba:
+                callbacks = list(self.re_nba)
+                self.re_nba.clear()
+                for callback in callbacks:
+                    callback()
             else:
                 self.settle()
                 if not self.delayed:
@@ -317,7 +393,7 @@ class Kernel:
             self.vcd.dump_values(self.now, list(self.changed_signals))
         self.changed_signals.clear()
 
-    def add_process(self, name: str, generator) -> Process:
-        process = Process(self, name, generator)
+    def add_process(self, name: str, generator, region: str = "active") -> Process:
+        process = Process(self, name, generator, region=region)
         self.processes.append(process)
         return process

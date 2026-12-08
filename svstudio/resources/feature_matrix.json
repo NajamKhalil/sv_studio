@@ -124,7 +124,7 @@
         {
           "name": "Classes, inheritance, polymorphism",
           "status": "partial",
-          "note": "Basic class object model: default new(), null/alias handles, typed base/derived assignment, integral fields, inheritance, input-argument methods, nonvirtual static dispatch and virtual override dispatch. class_handles_virtual and bounded class_randomization audit probes MATCH. No constructors with arguments, class arrays, access control, static members, full method/task semantics or UVM. See docs/CLASSES.md."
+          "note": "Basic class object model: default new(), null/alias handles, typed base/derived assignment, integral fields, inheritance, input-argument methods, nonvirtual static dispatch and virtual override dispatch. class_handles_virtual and bounded class_randomization audit probes MATCH. No constructors with arguments, class arrays, access control, static members or full method/task semantics; UVM test-phase subset only. See docs/CLASSES.md."
         },
         {
           "name": "Constrained randomization / randomize()",
@@ -133,8 +133,8 @@
         },
         {
           "name": "UVM libraries and methodology",
-          "status": "missing",
-          "note": "Basic class/interface/package subsets exist, but no UVM library/runtime, constrained randomization, factory, phases, TLM, sequences or UVM acceptance suite."
+          "status": "partial",
+          "note": "Built-in minimal uvm_pkg test-phase subset: uvm_object/component/test/phase types, named run_test or +UVM_TESTNAME selection, build/connect callbacks and timed run_phase with counted objections. uvm_test_phases probe MATCH; 5 focused regressions include vcs/simv snapshot. Not a complete IEEE UVM library: no factory overrides, component trees, macros, config_db, TLM, sequences or full phases. See docs/UVM.md."
         },
         {
           "name": "Tasks and functions",
@@ -148,13 +148,13 @@
         },
         {
           "name": "Fork/join, join_any, join_none",
-          "status": "missing",
-          "note": "Rejected by audit probe; no process groups."
+          "status": "partial",
+          "note": "Fork branches are separate kernel processes with completion-tracked groups. join waits for all, join_any resumes after first while others continue, join_none returns immediately; nested/named forks and scoped variables tested. Three timing-sensitive audit probes MATCH and 5 focused tests. wait fork, disable fork, process handles and full IEEE scheduling semantics missing. See docs/FORK_JOIN.md."
         },
         {
           "name": "Named events, mailboxes, semaphores",
-          "status": "missing",
-          "note": "No runtime models."
+          "status": "partial",
+          "note": "Runtime named-event triggers and @ waits; bounded/unbounded integral mailbox with blocking put/get/peek, num and try methods; counting semaphore get/put/try_get. Three timing-sensitive audit probes MATCH; six focused regressions. No event aliases, wait(event.triggered), ->>, typed mailboxes, handles assigned after declaration, full cancellation/fairness or VCS scheduling parity. See docs/SYNCHRONIZATION.md."
         },
         {
           "name": "Initial / always / always_comb / always_ff / final",
@@ -168,8 +168,8 @@
         },
         {
           "name": "Full IEEE scheduling regions / clocking blocks / programs",
-          "status": "missing",
-          "note": "Active/inactive/NBA/postponed/time queues only."
+          "status": "partial",
+          "note": "Limited program blocks with initial/final processes run in a distinct reactive queue after active/inactive/NBA work; re-inactive and re-NBA queues handle program #0/nonblocking updates. Two ordering probes MATCH; clocking_block probe REJECTED. No complete IEEE preponed/observed/pre/post-NBA region graph, clocking blocks/skews, complete programs or VCS race parity. See docs/SCHEDULING.md."
         },
         {
           "name": "Edge events and event expressions",

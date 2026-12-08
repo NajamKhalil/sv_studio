@@ -53,9 +53,27 @@ class Scope:
         self.objects: dict[str, "ClassObject | None"] = {}
         self.object_types: dict[str, str] = {}
         self.object_self: "ClassObject | None" = None
+        self.events: dict[str, object] = {}
+        self.resources: dict[str, object] = {}
 
     def child(self, locals_: dict[str, Bits] | None = None) -> "Scope":
         return Scope(instance=self.instance, locals_=locals_, parent=self, genvars=self.genvars)
+
+    def event_handle(self, name: str):
+        scope = self
+        while scope is not None:
+            if name in scope.events:
+                return scope.events[name]
+            scope = scope.parent
+        return self.instance.events.get(name) if self.instance is not None else None
+
+    def resource_handle(self, name: str):
+        scope = self
+        while scope is not None:
+            if name in scope.resources:
+                return scope.resources[name]
+            scope = scope.parent
+        return self.instance.resources.get(name) if self.instance is not None else None
 
     def find_self(self) -> "ClassObject | None":
         scope: Scope | None = self
@@ -177,7 +195,7 @@ class Scope:
             return None
         design = self.instance.design
         inst = design.top
-        if parts[0] in (self.instance.name, "$root"):
+        if parts[0] in (self.instance.name, design.top.name, "$root"):
             parts = parts[1:]
         elif parts[0] in design.top.children:
             inst = design.top.children[parts[0]]

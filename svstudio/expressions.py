@@ -326,8 +326,59 @@ class Evaluator:
 
     def eval_call(self, expr: A.Call) -> Bits:
         name = expr.name
+        if "." in name:
+            owner, method = name.rsplit(".", 1)
+            resource = self.scope.resource_handle(owner)
+            if resource is not None:
+                if method == "num" and resource.kind == "mailbox" and not expr.args:
+                    return Bits.from_int(len(resource.items), 32)
+                if resource.kind == "mailbox" and method in ("try_put", "try_get", "try_peek"):
+                    if len(expr.args) != 1:
+                        raise ValueError(f"{expr.loc}: {method} requires one argument")
+                    operation = "put" if method == "try_put" else "get"
+                    if not resource.ready(operation):
+                        return Bits.from_int(0, 32)
+                    if method == "try_put":
+                        value = self.eval(expr.args[0])
+                        if not isinstance(value, Bits):
+                            raise ValueError(f"{expr.loc}: mailbox supports integral values only")
+                        resource.items.append(value)
+                    else:
+                        from .statements import write_lvalue
+                        value = resource.items[0] if method == "try_peek" else resource.items.popleft()
+                        write_lvalue(expr.args[0], value, self.scope, self.kernel,
+                                     driver=expr, blocking=True)
+                    resource.changed()
+                    return Bits.from_int(1, 32)
+                if method == "try_get" and resource.kind == "semaphore" and len(expr.args) == 1:
+                    amount = self.integer(expr.args[0])
+                    if amount is None or amount <= 0:
+                        raise ValueError(f"{expr.loc}: semaphore key count must be positive")
+                    if resource.ready("get", amount):
+                        resource.count -= amount
+                        return Bits.from_int(1, 32)
+                    return Bits.from_int(0, 32)
+                raise ValueError(f"{expr.loc}: unsupported or blocking {resource.kind} method {method!r}")
         if name == "std::randomize":
             raise ValueError(f"{expr.loc}: std::randomize is not implemented")
+        if name == "run_test":
+            if (self.kernel is None or self.scope.instance is None or
+                    "uvm_pkg" not in self.scope.instance.design.package_constants):
+                raise ValueError(f"{expr.loc}: run_test requires import uvm_pkg::* and a simulation kernel")
+            if len(expr.args) > 1:
+                raise ValueError(f"{expr.loc}: run_test accepts at most one test name")
+            from .system_tasks import decode_string
+            from .uvm import UVMRuntime
+            test_name = decode_string(self.eval(expr.args[0])) if expr.args else ""
+            if not test_name:
+                test_name = next((arg.partition("=")[2] for arg in
+                                  self.kernel.options.get("plusargs", set())
+                                  if arg.startswith("UVM_TESTNAME=")), "")
+            runtime = getattr(self.kernel, "uvm", None)
+            if runtime is None:
+                runtime = self.kernel.uvm = UVMRuntime(self.kernel)
+            runtime.start(test_name, self.scope)
+            return Bits("0")
         if "." in name:
             owner, method = name.rsplit(".", 1)
             handle = self.scope.object_handle(owner)
@@ -335,6 +386,18 @@ class Evaluator:
                 obj, static_type = handle
                 if obj is None:
                     raise ValueError(f"{expr.loc}: method call through null class handle {owner!r}")
+                if obj.class_name == "uvm_phase" and method in (
+                        "raise_objection", "drop_objection"):
+                    if len(expr.args) != 1:
+                        raise ValueError(f"{expr.loc}: {method} requires one owner handle")
+                    runtime = getattr(self.kernel, "uvm", None) if self.kernel else None
+                    if runtime is None:
+                        raise ValueError(f"{expr.loc}: UVM phase is not running")
+                    owner_object = self.eval(expr.args[0])
+                    from .objects import ClassObject
+                    if not isinstance(owner_object, ClassObject):
+                        raise ValueError(f"{expr.loc}: objection owner must be a class handle")
+                    return runtime.objection(obj, owner_object, method == "raise_objection")
                 if method == "randomize":
                     if expr.args:
                         raise ValueError(f"{expr.loc}: inline randomize arguments are not implemented")
@@ -345,6 +408,8 @@ class Evaluator:
                                             obj.class_name, static_type, method)
                 if definition is None:
                     raise ValueError(f"{expr.loc}: unknown class method {name!r}")
+                if not isinstance(definition, A.FunctionDecl):
+                    raise ValueError(f"{expr.loc}: timed class tasks outside UVM phases are not implemented")
                 if len(definition.args) != len(expr.args) or any(
                         arg.direction != "input" or len(arg.names) != 1 for arg in definition.args):
                     raise ValueError(f"{expr.loc}: unsupported class method arguments")

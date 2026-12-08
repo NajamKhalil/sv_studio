@@ -29,6 +29,8 @@ class NativeGenerator:
     def __init__(self, compilation: Compilation):
         self.design = compilation.design
         self.top = self.design.top
+        if self.top.module.kind != "module":
+            raise NativeError("native backend does not support program or interface tops")
         self.signals = {}
         self.processes: list[list[str]] = []
         if len(self.design.instances) != 1 or self.top.module.ports:

@@ -69,7 +69,7 @@ are still outstanding. The small debugger console is not a Tcl interpreter.
 | --- | --- | --- |
 | Compilation and CLI | VCS compile/elaborate/run flow, filelists, libraries, defines, debug instrumentation, diagnostics, incremental/native build artifacts | Python pipeline; partial options; source/options snapshot re-elaborated at startup |
 | Language/runtime | IEEE scheduling regions, types, arrays, packages, interfaces, classes, processes, timing, system tasks | Practical subset only |
-| Verification | UVM, constraints/randomization, full SVA, functional and code coverage, coverage merging/reporting | Basic assertions and random system functions |
+| Verification | UVM, constraints/randomization, full SVA, functional and code coverage, coverage merging/reporting | Basic assertions, bounded class constraint solver and a minimal built-in UVM test-phase subset; full library/solver missing |
 | Native DVE | Desktop menus/toolbars, dockable hierarchy, objects, source, waveform windows, console, session configuration | Static HTML/SVG waveform viewer |
 | Interactive debug | Pause/run/stop, time and source stepping, breakpoints, inspection, force/release, restart, synchronized source/waves, driver tracing | Batch run; no integrated debugger |
 | UCLI/Tcl | Real interpreter, scripts and interactive commands controlling the simulator | Minimal dumpfile extraction |

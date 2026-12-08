@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-07.
+Last updated: 2026-12-08.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,88 @@ Last updated: 2026-12-07.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-08: limited program/reactive scheduling
+
+- Parsed/instantiated program blocks with initial/final processes; program
+  processes and their fork children execute in reactive after design active,
+  inactive and NBA work. Added re-inactive for program `#0` and re-NBA for
+  program nonblocking updates; edge wake-ups remain reactive. Native backend
+  explicitly rejects program tops.
+- `program_reactive_nba` and `program_reactive_event` source probes MATCH.
+  `clocking_block` remains REJECTED with explicit diagnostic. Source audit
+  now **48 MATCH, 6 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **55** probes;
+  strict audit still fails for other gaps. Four focused tests pass. Full
+  suite: **154 passed** with external Zig configured; generated status
+  freshness and diff whitespace checks pass. Installed Windows build not
+  rebuilt. Release parity requires a separate installed-product audit.
+- Matrix Missing → Partial for scheduling/program subset; clocking blocks,
+  preponed/observed/pre/post NBA and full IEEE region/race rules remain
+  missing. `docs/SCHEDULING.md` records limits. Next: implement sampled
+  assertion/clocking input and output skew using distinct regions, add
+  race-oriented differential tests against selected VCS release.
+
+### 2026-12-07: named events, mailboxes and semaphores
+
+- Added runtime named-event trigger/wait and simple mailbox/semaphore
+  resource models, with blocking waits driven by kernel callbacks rather
+  than guessed delays. Integral mailbox `put/get/peek`, `try_*` and `num`
+  and semaphore `get/put/try_get` work for declaration-initialized handles.
+- Three new timing-sensitive source probes MATCH: event wake-up, bounded
+  mailbox backpressure and semaphore two-key acquisition. Audit is now
+  **46 MATCH, 5 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **52** probes.
+  Six focused tests pass. Full suite: **150 passed** with external Zig
+  configured (including class constructor rejection regression); generated
+  status freshness and diff whitespace checks pass.
+  Installed Windows build not rebuilt; prior UVM/fork changes are source-side.
+- Matrix Missing → Partial; `docs/SYNCHRONIZATION.md` records missing
+  event aliases, `->>`, `.triggered`, typed mailboxes, handle assignment,
+  full IEEE scheduling/fairness and process cancellation. Next: support
+  handle aliasing and typed payloads, expand contention/lifetime tests,
+  and compare with the chosen VCS release.
+
+### 2026-12-07: fork/join process groups
+
+- `fork` is no longer a sequential block. Each branch is a separate
+  scheduled kernel process with completion-tracked group state; `join`
+  waits for all, `join_any` resumes after the first while other branches
+  continue, and `join_none` returns immediately. Supports nested forks,
+  named matching labels, shared parent variables and child survival after
+  parent completion.
+- Strengthened `fork_join` audit to check actual concurrent time and added
+  `fork_join_any`/`fork_join_none` timing probes: all three MATCH. Source
+  audit now **43 MATCH, 5 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across 49
+  probes; strict audit still fails elsewhere. Five focused tests pass.
+  Full suite: **144 passed** with external Zig configured; generated status
+  freshness and diff whitespace checks pass. Installed Windows build not
+  rebuilt. This milestone and the prior UVM work are source-side only.
+- Matrix Missing → Partial. `docs/FORK_JOIN.md` records remaining
+  `wait fork`, `disable fork`, process handles, cancellation, exact
+  automatic-variable and IEEE scheduling semantics. Next: implement
+  process-group cancellation and wait semantics with lifecycle/race tests,
+  then compare against a licensed VCS release.
+
+### 2026-12-07: built-in UVM test phases and objections
+
+- Added an intentionally narrow `uvm_pkg` subset: base object/component/test
+  and phase classes, `run_test("Name")` or `+UVM_TESTNAME` selection, synchronous
+  build/connect callbacks and a timed `run_phase` task. The kernel executes
+  the run task with real delays; counted phase objections hold it open.
+  Missing/ambiguous tests, malformed callback signatures and objection
+  imbalance fail visibly.
+- Added source audit `uvm_test_phases`: MATCH. Audit now **40 MATCH,
+  6 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **47** targeted probes; strict
+  audit still fails for known gaps. Five focused regressions pass, including
+  a `vcs` → `simv` snapshot workflow with `+UVM_TESTNAME`. Full suite:
+  **139 passed** with external Zig configured; status freshness check passed.
+  Installed Windows application not rebuilt.
+- Matrix Missing → Partial; `docs/UVM.md` records absent full `uvm_pkg`
+  library, macros, constructor args, factory overrides, component hierarchy,
+  configuration DB, TLM, sequences, standard reporting and full phase graph.
+  By-name test selection must not be counted as a UVM factory. Next:
+  implement real component construction/parenting and the standard factory
+  API, then expand phase scheduling and UVM acceptance cases against the
+  selected release's library.
 
 ### 2026-12-07: bounded class constraint solving
 
@@ -577,7 +659,7 @@ Regenerate hashes after rebuilding; they are not permanent identifiers.
 - Optional full VCS PDF download stalled and was stopped. The audit uses the
   accessible full help transcript, indexed manual excerpts and public product
   references; full manuals and a licensed reference run remain outstanding.
-- Changes are uncommitted. Preserve existing work; do not reset/clean the repo.
+- Preserve existing work; do not reset/clean the repo.
 - Release binaries are ignored by Git. Preserve/rebuild `dist` when handing
   an installer to the user; the repository contains the build recipes.
 

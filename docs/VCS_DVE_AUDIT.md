@@ -20,11 +20,11 @@ source-side fixes in this session, the same probe suite now reports:
 
 | Targeted probes (source, post-fix) | Count |
 | --- | ---: |
-| Matched the specific expectation | 39 |
+| Matched the specific expectation | 48 |
 | Rejected required syntax/commands or unsupported format | 6 |
 | Accepted without implementing the requested tool option | 1 |
 | Mismatch / timeout | 0 |
-| Total | 46 |
+| Total | 55 |
 
 The installed Windows binaries were **not rebuilt** during this session; they
 still correspond to the earlier audit behavior until rebuilt/reinstalled.
@@ -93,6 +93,39 @@ inherited constraints and unconstrained `randc`. The existing
 6 REJECTED, 1 UNVERIFIED_ACCEPTANCE (46 probes). Full source suite:
 134 tests passed. No licensed VCS differential run or installed binary
 rebuild; solver limits are in `docs/RANDOMIZATION.md`.
+
+2026-12-07 UVM test-phase milestone: a built-in minimal `uvm_pkg` recognizes
+test classes, `run_test`, build/connect callbacks and an objection-held timed
+run phase. `uvm_test_phases` MATCH; current source audit: 40 MATCH, 6 REJECTED,
+1 UNVERIFIED_ACCEPTANCE (47 probes). Full suite: 139 passed with external
+Zig configured. This is not a factory, component-tree
+or complete UVM library implementation; installed build not rebuilt. See
+`docs/UVM.md`.
+
+2026-12-07 fork milestone: real kernel process groups now implement
+`join`, `join_any` and `join_none`; the original fork audit was strengthened
+to verify concurrent time, and two more timing probes were added. All three
+MATCH. Current source audit: 43 MATCH, 5 REJECTED, 1
+UNVERIFIED_ACCEPTANCE (49 probes). `wait fork`, `disable fork` and full
+scheduling semantics remain missing. Source suite: 144 passed with external
+Zig configured. See `docs/FORK_JOIN.md`.
+
+2026-12-07 synchronization milestone: named events, bounded/unbounded
+integral mailboxes and counting semaphores have real runtime wakeups.
+`named_event`, `mailbox_blocking` and `semaphore_blocking` MATCH.
+Current source audit: 46 MATCH, 5 REJECTED, 1 UNVERIFIED_ACCEPTANCE
+(52 probes). Source suite: 150 passed with external Zig configured.
+Full event/handle/scheduling semantics remain missing.
+See `docs/SYNCHRONIZATION.md`.
+
+2026-12-08 program/reactive scheduling milestone: program initial processes
+are deferred until after design NBA; reactive edge wake-ups and re-inactive/
+re-NBA queues have targeted tests. `program_reactive_nba` and
+`program_reactive_event` MATCH; `clocking_block` remains REJECTED with an
+explicit diagnostic. Current source audit: 48 MATCH, 6 REJECTED,
+1 UNVERIFIED_ACCEPTANCE (55 probes). Source suite: 154 passed with external
+Zig configured. Full IEEE regions/clocking remain
+missing; see `docs/SCHEDULING.md`.
 
 ### Reproducible evidence
 
@@ -168,7 +201,7 @@ Status meanings:
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Lexing, source locations and syntax diagnostics | Partial | `lexer.py`, `diagnostics.py`; fork/join probe yields recursion error rather than a useful unsupported-syntax diagnostic |
+| Lexing, source locations and syntax diagnostics | Partial | `lexer.py`, `diagnostics.py`; fork syntax now parses with source-located errors; broader syntax diagnostics incomplete |
 | Macros, includes and conditional compilation | Partial | 2026-12-05: source-position-aware default_nettype wire/tri/none enforcement and resetall nettype/timescale reset, including include/conditional regressions. Other default net types rejected; per-source units, inline directives, full port/generate scope rules and `line remain incomplete |
 | Filelists and nested lists | Partial | `cli.py:_read_filelist`; whole-line tokenization and merged `-f`/`-F` semantics |
 | Modules, ports, parameters and hierarchy | Partial | `elaboration.py`; existing counter regression |
@@ -188,14 +221,14 @@ Status meanings:
 | Interfaces, modports, virtual interfaces | Partial | `interface` MATCH for hierarchical instances and signals; modports, virtual interfaces and interface-typed module ports missing |
 | Classes/inheritance/polymorphism | Partial | `class_handles_virtual` and narrow `class_randomization` MATCH; major class semantics and UVM still missing |
 | Constraints/rand/randc/randomize | Partial | Bounded finite solver, seeded `rand`, unconstrained small `randc`; no general constraint language or IEEE/VCS solver parity |
-| UVM libraries and methodology support | Missing | Basic class/interface/package subsets do not provide UVM runtime, phases, TLM, sequences or constraints |
+| UVM libraries and methodology support | Partial | `uvm_test_phases` MATCH: built-in named test selection, build/connect/run and objections; no full UVM library, factory overrides, component tree, TLM or sequences |
 | Tasks/functions, lifetime and argument directions | Partial/broken | Basic routines exist; task delays lost; no complete automatic/static/ref semantics |
 | Sequential blocks/if/case/loops | Partial | Existing tests; A07; no full unique/priority semantics |
-| Fork/join/join_any/join_none and process control | Missing | `fork_join`; no process-group runtime |
-| Named events/mailboxes/semaphores | Missing | No runtime models |
+| Fork/join/join_any/join_none and process control | Partial | Three timing-sensitive fork probes MATCH using actual process groups; `wait fork`, `disable fork` and full process control missing |
+| Named events/mailboxes/semaphores | Partial | Three timing probes MATCH using event wakeups, blocking bounded mailbox and counting semaphore; aliases, typed payloads and full scheduling remain missing |
 | Initial/always/always_comb/always_ff/always_latch/final | Partial/broken | A05; process keywords do not establish all scheduling/driver rules |
 | Blocking/NBA scheduling | Partial/broken | Basic NBA probe passes; zero-delay regions fail |
-| Full IEEE scheduling regions and clocking blocks/programs | Missing | Active/NBA/timed queues only |
+| Full IEEE scheduling regions and clocking blocks/programs | Partial | Two program reactive-order probes MATCH; clocking block REJECTED, observed/preponed and full region semantics missing |
 | Edge events and event expressions | Partial/broken | A08; `build_triggers` reduces expressions to signal listeners |
 | Timeunit/timeprecision/mixed timescales/fractional delay | Missing/broken | A06; global string units, multiplier loss, no per-instance precision |
 | Gate/switch primitives and UDPs | Missing | `gate_primitive`; no primitive/UDP elaboration |

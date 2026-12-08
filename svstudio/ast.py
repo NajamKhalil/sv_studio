@@ -100,7 +100,7 @@ class NewArray(Expr):
 
 @dataclass
 class NewObject(Expr):
-    pass
+    args: list[Expr] = field(default_factory=list)
 
 
 @dataclass
@@ -131,6 +131,13 @@ class Stmt(Node):
 @dataclass
 class Block(Stmt):
     statements: list[Stmt] = field(default_factory=list)
+    name: str = ""
+
+
+@dataclass
+class ForkStmt(Stmt):
+    branches: list[Stmt] = field(default_factory=list)
+    mode: str = "join"  # join | join_any | join_none
     name: str = ""
 
 
@@ -247,6 +254,11 @@ class BreakStmt(Stmt):
 @dataclass
 class ContinueStmt(Stmt):
     pass
+
+
+@dataclass
+class TriggerEvent(Stmt):
+    name: str = ""
 
 
 @dataclass
@@ -377,6 +389,7 @@ class TaskDecl(ModuleItem):
     args: list[Decl] = field(default_factory=list)
     body: Stmt | None = None
     automatic: bool = False
+    virtual: bool = False
 
 
 @dataclass
@@ -419,7 +432,7 @@ class ClassDef(Node):
     name: str = ""
     base: str = ""
     fields: list[Decl] = field(default_factory=list)
-    methods: list[FunctionDecl] = field(default_factory=list)
+    methods: list[FunctionDecl | TaskDecl] = field(default_factory=list)
     constraints: list["ConstraintDecl"] = field(default_factory=list)
 
 
@@ -444,6 +457,7 @@ class ModuleDef(Node):
 class SourceFile(Node):
     filename: str = ""
     modules: list[ModuleDef] = field(default_factory=list)
+    imports: list[ImportDecl] = field(default_factory=list)
     packages: list[PackageDef] = field(default_factory=list)
     classes: list[ClassDef] = field(default_factory=list)
     timescale: tuple[int, str, int, str] | None = None
@@ -507,6 +521,9 @@ def walk_stmt(node: Node) -> Iterator[Stmt]:
     if isinstance(node, Block):
         for stmt in node.statements:
             yield from walk_stmt(stmt)
+    elif isinstance(node, ForkStmt):
+        for branch in node.branches:
+            yield from walk_stmt(branch)
     elif isinstance(node, DeclStmt):
         for decl in node.declarations:
             if decl.init:

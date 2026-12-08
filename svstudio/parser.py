@@ -62,6 +62,10 @@ class Parser:
         self.class_names.update(tokens[index + 1].text
                                 for index, token in enumerate(tokens[:-1])
                                 if token.text == "class" and tokens[index + 1].kind == "ident")
+        if any(token.text == "import" and tokens[index + 1].text == "uvm_pkg"
+               for index, token in enumerate(tokens[:-1])):
+            from .uvm import UVM_CLASS_NAMES
+            self.class_names.update(UVM_CLASS_NAMES)
 
     # ------------------------------------------------------------------ #
     # Token helpers
@@ -109,7 +113,7 @@ class Parser:
         source = A.SourceFile(filename=filename, loc=self.peek().loc)
         unit_imports: list[A.ImportDecl] = []
         while self.peek().kind != "eof":
-            if self.at("module") or self.at("interface"):
+            if self.at("module") or self.at("interface") or self.at("program"):
                 module_kind = self.peek().text
                 try:
                     module = self.parse_module(module_kind)
@@ -117,7 +121,8 @@ class Parser:
                     source.modules.append(module)
                 except ParseError as exc:
                     self.report(exc)
-                    self.recover_module("endmodule" if module_kind == "module" else "endinterface")
+                    self.recover_module({"module": "endmodule", "interface": "endinterface",
+                                         "program": "endprogram"}[module_kind])
             elif self.at("package"):
                 try:
                     source.packages.append(self.parse_package())
@@ -132,7 +137,9 @@ class Parser:
                     self.skip_balanced_remainder("endclass")
             elif self.at("import"):
                 try:
-                    unit_imports.extend(self.parse_imports())
+                    imported = self.parse_imports()
+                    unit_imports.extend(imported)
+                    source.imports.extend(imported)
                 except ParseError as exc:
                     self.report(exc)
                     self.skip_to_semicolon()
@@ -209,11 +216,11 @@ class Parser:
             base = self.expect_ident().text
         self.expect(";")
         fields: list[A.Decl] = []
-        methods: list[A.FunctionDecl] = []
+        methods: list[A.FunctionDecl | A.TaskDecl] = []
         constraints: list[A.ConstraintDecl] = []
         while self.peek().kind != "eof" and not self.at("endclass"):
             virtual = self.accept("virtual") is not None
-            if self.at("function"):
+            if self.at("function") or self.at("task"):
                 method = self.parse_function_or_task()
                 method.virtual = virtual
                 methods.append(method)
@@ -260,11 +267,18 @@ class Parser:
             ports = self.parse_port_list()
         self.expect(";")
         items: list[A.ModuleItem] = []
-        end_token = "endmodule" if kind == "module" else "endinterface"
+        end_token = {"module": "endmodule", "interface": "endinterface",
+                     "program": "endprogram"}[kind]
         while self.peek().kind != "eof" and not self.at(end_token):
             before = self.pos
             try:
-                items.extend(self.parse_module_item())
+                parsed = self.parse_module_item()
+                if kind == "program" and any(
+                        isinstance(item, A.ProceduralBlock) and item.kind not in ("initial", "final")
+                        for item in parsed):
+                    raise ParseError("program processes other than initial/final are not implemented",
+                                     self.peek())
+                items.extend(parsed)
             except ParseError as exc:
                 self.report(exc)
                 self.skip_to_semicolon()
@@ -362,6 +376,8 @@ class Parser:
             return self.parse_imports()
         if token.text == "modport":
             raise ParseError("modport declarations are not implemented", token)
+        if token.text == "clocking":
+            raise ParseError("clocking blocks and clocking skews are not implemented", token)
         if token.text == "virtual":
             raise ParseError("virtual interfaces are not implemented", token)
         if token.text == "typedef":
@@ -454,6 +470,8 @@ class Parser:
 
     def starts_type(self, offset: int = 0) -> bool:
         token = self.peek(offset)
+        if token.text in ("event", "mailbox", "semaphore"):
+            return self.peek(offset + 1).kind in ("ident", "keyword")
         if token.text in self.class_names:
             return self.peek(offset + 1).kind in ("ident", "keyword")
         if token.text in NET_TYPES or token.text in DECL_MODIFIERS or token.text in ("struct", "union", "enum"):
@@ -525,7 +543,9 @@ class Parser:
         signed = False
         type_spec = None
         type_name = ""
-        if self.at("struct") or self.at("union"):
+        if self.at_any({"event", "mailbox", "semaphore"}):
+            kind = self.advance().text
+        elif self.at("struct") or self.at("union"):
             type_spec = self.parse_struct_union_spec()
             kind = type_spec.kind
         elif self.at("enum"):
@@ -601,6 +621,8 @@ class Parser:
             if self.at("["):
                 raise ParseError("multidimensional unpacked arrays are not supported", self.peek())
             init = self.parse_expression() if self.accept("=") else None
+            if kind == "class" and isinstance(init, A.NewObject) and init.args:
+                raise ParseError("class constructor arguments are not implemented", start)
             declarations.append(A.Decl(kind=kind or "wire", names=[name], range=range_,
                                        signed=signed, init=init, array=array, loc=start.loc,
                                        container=container, index_kind=index_kind, bound=bound,
@@ -775,6 +797,8 @@ class Parser:
         return_kind = "logic"
         signed = False
         if is_function:
+            if self.at("void"):
+                return_kind = self.advance().text
             while self.at_any(NET_TYPES) or self.at_any(DECL_MODIFIERS):
                 token = self.advance()
                 if token.text in NET_TYPES:
@@ -789,7 +813,7 @@ class Parser:
                 direction = "input"
                 if self.at_any(("input", "output", "inout", "ref")):
                     direction = self.advance().text
-                kind, range_, arg_signed = self.parse_type_qualifiers()
+                kind, range_, arg_signed, type_name, _ = self.parse_data_type()
                 names: list[str] = []
                 while True:
                     names.append(self.expect_ident().text)
@@ -802,6 +826,7 @@ class Parser:
                         range=range_,
                         signed=arg_signed,
                         direction=direction,
+                        type_name=type_name,
                     )
                 )
                 if not self.accept(","):
@@ -834,7 +859,7 @@ class Parser:
         if token.text == "begin":
             return self.parse_block()
         if token.text == "fork":
-            return self.parse_block(expect_end="join")
+            return self.parse_fork()
         if token.text == "if":
             return self.parse_if()
         if token.text in ("case", "casez", "casex"):
@@ -892,7 +917,7 @@ class Parser:
             self.advance()
             name = self.expect_ident().text
             self.expect(";")
-            return A.ExprStmt(expr=A.Call(name="->" + name, args=[]), loc=token.loc)
+            return A.TriggerEvent(name=name, loc=token.loc)
         if token.text == ";":
             self.advance()
             return A.Block(loc=token.loc)
@@ -907,6 +932,8 @@ class Parser:
             if self.at("#"):
                 delay = self.parse_delay()
             value = self.parse_expression()
+            if isinstance(value, A.NewObject) and value.args:
+                raise ParseError("class constructor arguments are not implemented", token)
             if require_semicolon:
                 self.expect(";")
             else:
@@ -952,6 +979,21 @@ class Parser:
             self.advance()
             self.expect_ident()
         return A.Block(statements=statements, name=name, loc=start.loc)
+
+    def parse_fork(self) -> A.ForkStmt:
+        start = self.expect("fork")
+        name = self.expect_ident().text if self.accept(":") else ""
+        branches = []
+        while self.peek().kind != "eof" and not self.at_any({"join", "join_any", "join_none"}):
+            branches.append(self.parse_statement())
+        if self.peek().kind == "eof":
+            raise ParseError("unterminated fork; expected join/join_any/join_none", self.peek())
+        mode = self.advance().text
+        if self.accept(":"):
+            closing = self.expect_ident()
+            if not name or closing.text != name:
+                raise ParseError("fork closing label does not match opening label", closing)
+        return A.ForkStmt(branches=branches, mode=mode, name=name, loc=start.loc)
 
     def parse_if(self) -> A.IfStmt:
         start = self.expect("if")
@@ -1175,10 +1217,13 @@ class Parser:
         token = self.peek()
         if self.accept("new"):
             if self.accept("("):
-                if not self.at(")"):
-                    raise ParseError("class constructor arguments are not implemented", self.peek())
+                args = []
+                while not self.at(")") and self.peek().kind != "eof":
+                    args.append(self.parse_expression())
+                    if not self.accept(","):
+                        break
                 self.expect(")")
-                return A.NewObject(loc=token.loc)
+                return A.NewObject(args=args, loc=token.loc)
             if not self.at("["):
                 return A.NewObject(loc=token.loc)
             self.expect("[")

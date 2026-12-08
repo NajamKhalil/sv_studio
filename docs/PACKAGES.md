@@ -14,3 +14,5 @@ tasks, imports inside packages, `$unit` declarations, complete SystemVerilog
 import shadowing/ambiguity and compilation-unit order rules, cross-file
 compilation-unit mode switches, or automatic package lookup in library
 directories. This subset does not establish general package conformance.
+The built-in `uvm_pkg` symbols used by the [UVM test-phase subset](UVM.md)
+are a special case, not general package class declarations.

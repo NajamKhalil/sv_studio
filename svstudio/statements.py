@@ -8,7 +8,7 @@ from . import ast as A
 from .context import BreakSignal, ContinueSignal, ReturnSignal, Scope
 from .diagnostics import DiagnosticBag
 from .expressions import Evaluator, declared_signed, declared_width, make_collection, resolve_base_signal, slice_positions, write_lvalue
-from .kernel import DelayWait, EventWait, Process, Wait, TIME_UNIT_FS
+from .kernel import DelayWait, EventWait, GroupWait, Process, ProcessGroup, Wait, TIME_UNIT_FS
 from .logic import Bits, case_compare
 from .signals import Signal
 
@@ -40,14 +40,58 @@ def execute_stmt(
             yield from execute_stmt(child, scope, kernel, diag)
         return
 
+    if isinstance(stmt, A.ForkStmt):
+        if kernel is None:
+            raise ValueError(f"{stmt.loc}: fork requires a simulation kernel")
+        group = ProcessGroup(len(stmt.branches))
+        fork_scope = scope.child()
+        for index, branch in enumerate(stmt.branches):
+            child_scope = fork_scope.child()
+
+            def branch_generator(child=branch, context=child_scope):
+                yield from execute_stmt(child, context, kernel, diag)
+
+            process = Process(kernel, f"{scope.format_scope()}.fork.{index}",
+                              branch_generator(), on_done=group.child_done,
+                              region="reactive" if scope.instance.module.kind == "program" else "active")
+            kernel.processes.append(process)
+            kernel.schedule_process(process.region, process.start)
+        if stmt.branches and stmt.mode != "join_none":
+            yield GroupWait(group, any_child=stmt.mode == "join_any")
+        return
+
+    if isinstance(stmt, A.TriggerEvent):
+        event = scope.event_handle(stmt.name)
+        if event is None:
+            raise ValueError(f"{stmt.loc}: unknown named event {stmt.name!r}")
+        event.trigger()
+        return
+
     if isinstance(stmt, A.DeclStmt):
         for decl in stmt.declarations:
             for name in decl.names:
+                if decl.kind == "event":
+                    if decl.init is not None or decl.array or decl.range:
+                        raise ValueError(f"{decl.loc}: event initializers/arrays are unsupported")
+                    from .synchronization import NamedEvent
+                    scope.events[name] = NamedEvent(f"{scope.format_scope()}.{name}")
+                    continue
+                if decl.kind in ("mailbox", "semaphore"):
+                    if not isinstance(decl.init, A.NewObject) or len(decl.init.args) > 1:
+                        raise ValueError(f"{decl.loc}: {decl.kind} requires new() or new(count)")
+                    from .synchronization import Resource
+                    count = ev.integer(decl.init.args[0]) if decl.init.args else 0
+                    if count is None:
+                        raise ValueError(f"{decl.loc}: {decl.kind} count must be known")
+                    scope.resources[name] = Resource(decl.kind, count)
+                    continue
                 if decl.type_name or decl.type_spec:
                     if decl.kind == "class" and decl.type_name in scope.instance.design.classes:
                         scope.object_types[name] = decl.type_name
                         scope.objects[name] = None
                         if decl.init is not None:
+                            if isinstance(decl.init, A.NewObject) and decl.init.args:
+                                raise ValueError(f"{decl.loc}: class constructor arguments are not implemented")
                             from .objects import new_object
                             value = (new_object(decl.type_name, scope)
                                      if isinstance(decl.init, A.NewObject) else ev.eval(decl.init))
@@ -139,6 +183,8 @@ def execute_stmt(
     if isinstance(stmt, A.Assign):
         array = scope.resolve_collection(stmt.target.name) if isinstance(stmt.target, A.Identifier) else None
         if isinstance(stmt.value, A.NewObject):
+            if stmt.value.args:
+                raise ValueError(f"{stmt.loc}: class constructor arguments are not implemented")
             slot = (scope.object_slot(stmt.target.name)
                     if isinstance(stmt.target, A.Identifier) else None)
             if slot is None:
@@ -252,6 +298,41 @@ def execute_stmt(
         return
 
     if isinstance(stmt, A.ExprStmt):
+        if isinstance(stmt.expr, A.Call) and "." in stmt.expr.name:
+            owner, method = stmt.expr.name.rsplit(".", 1)
+            resource = scope.resource_handle(owner)
+            if resource is not None and method in ("put", "get", "peek"):
+                from .synchronization import ResourceWait
+                if len(stmt.expr.args) != 1:
+                    raise ValueError(f"{stmt.loc}: {method} requires one argument")
+                if resource.kind == "mailbox":
+                    if method == "put":
+                        value = ev.eval(stmt.expr.args[0])
+                        if not isinstance(value, Bits):
+                            raise ValueError(f"{stmt.loc}: mailbox supports integral values only")
+                        while not resource.ready("put"):
+                            yield ResourceWait(resource, "put", 1)
+                        resource.items.append(value)
+                    else:
+                        while not resource.ready(method):
+                            yield ResourceWait(resource, method, 1)
+                        value = resource.items[0] if method == "peek" else resource.items.popleft()
+                        write_lvalue(stmt.expr.args[0], value, scope, kernel, driver=stmt, blocking=True)
+                    resource.changed()
+                    return
+                if method == "peek":
+                    raise ValueError(f"{stmt.loc}: semaphore has no peek method")
+                amount = ev.integer(stmt.expr.args[0])
+                if amount is None or amount <= 0:
+                    raise ValueError(f"{stmt.loc}: semaphore key count must be positive")
+                if method == "get":
+                    while not resource.ready("get", amount):
+                        yield ResourceWait(resource, "get", amount)
+                    resource.count -= amount
+                else:
+                    resource.count += amount
+                resource.changed()
+                return
         if isinstance(stmt.expr, A.Call) and scope.instance is not None:
             task = scope.instance.tasks.get(stmt.expr.name)
             if task is not None:
@@ -314,6 +395,10 @@ def _read_names(node: A.Node | None) -> set[str]:
 def _signals_for(names: set[str], scope: Scope) -> list[Signal]:
     signals: list[Signal] = []
     for name in sorted(names):
+        event = scope.event_handle(name)
+        if event is not None:
+            signals.append(event.signal)
+            continue
         signal = scope.resolve_signal(name)
         if signal is None and "." in name and scope.instance is not None:
             root = name.split(".", 1)[0]
@@ -362,14 +447,18 @@ def build_triggers(
 def build_processes(kernel: "Kernel") -> None:
     for instance in kernel.design.instances:
         scope = Scope(instance=instance)
+        region = "reactive" if instance.module.kind == "program" else "active"
         for item in instance.continuous_assigns:
-            kernel.add_process(f"{instance.path}.assign", make_continuous_generator(item, scope, kernel))
+            kernel.add_process(f"{instance.path}.assign", make_continuous_generator(item, scope, kernel),
+                               region=region)
         for item in instance.procedural_blocks:
             if item.kind == "final":
                 kernel.finalizers.append(Process(kernel, f"{instance.path}.final",
-                                                 make_block_generator(item, scope, kernel)))
+                                                 make_block_generator(item, scope, kernel),
+                                                 region=region))
                 continue
-            kernel.add_process(f"{instance.path}.{item.kind}", make_block_generator(item, scope, kernel))
+            kernel.add_process(f"{instance.path}.{item.kind}", make_block_generator(item, scope, kernel),
+                               region=region)
         for item in instance.assertions:
             kernel.add_process(f"{instance.path}.{item.kind}", make_assertion_generator(item, scope, kernel))
 
