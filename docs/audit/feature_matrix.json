@@ -218,8 +218,8 @@
         },
         {
           "name": "Save / restore / checkpoint / reseed",
-          "status": "missing",
-          "note": "Restart re-elaborates."
+          "status": "partial",
+          "note": "Interactive desktop Restart re-elaborates the design (no saved simulation state). $srandom(seed) reseeds the simulator RNG and -seed/+ntb_random_seed= set the initial seed. $save/$restore/$checkpoint/$restart/$incsave/$reseed are diagnosed as unsupported (no simulation-state save/restore/checkpoint). See docs/SAVE_RESTORE.md."
         },
         {
           "name": "PLI / ACC / VPI / DPI / DirectC",

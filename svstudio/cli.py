@@ -295,7 +295,12 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
         elif token in ("+sdf_verbose", "+sdf_nocheck_celltype", "+pulse_e", "+pulse_r"):
             raise CliError(f"{token} requires SDF/pulse support, which is not implemented")
         elif token.startswith("+"):
-            cfg.plusargs.add(token[1:])
+            arg = token[1:]
+            cfg.plusargs.add(arg)
+            if arg.startswith("ntb_random_seed="):
+                cfg.seed = _parse_int(arg.split("=", 1)[1], "ntb_random_seed")
+            elif arg.startswith("ntb_random_seed+"):
+                cfg.seed = _parse_int(arg.split("+", 1)[1], "ntb_random_seed")
         elif token.startswith("-"):
             raise CliError(f"unknown option: {token}")
         else:

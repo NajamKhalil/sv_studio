@@ -189,6 +189,14 @@ def call_system_task(
             high, low = low, high
         span = high - low + 1
         return Bits.from_int(low + (kernel.rng.randrange(span) if kernel and span else 0), 32)
+    if name == "$srandom":
+        if kernel is not None:
+            seed = args[0].to_int() if args and args[0].to_int() is not None else 0
+            kernel.rng.seed(seed)
+            kernel.options["seed"] = seed
+        return Bits("0")
+    if name in ("$save", "$restart", "$restore", "$checkpoint", "$incsave", "$reseed"):
+        raise ValueError(f"unsupported system task/function {name} at {loc} (save/restore/checkpoint/reseed state is not implemented)")
     if name == "$clog2":
         number = args[0].to_uint() if args else None
         return Bits.from_int(max(0, math.ceil(math.log2(number))) if number else 0, 32)

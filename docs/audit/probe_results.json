@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-08T09:10:23.395333+00:00",
+  "date": "2026-12-10T05:50:51.183991+00:00",
   "runtime": "source checkout",
   "scope": "Targeted audit probes, not exhaustive conformance or VCS differential testing",
   "summary": {
-    "MATCH": 51,
+    "MATCH": 52,
     "REJECTED": 7,
     "UNVERIFIED_ACCEPTANCE": 1
   },
@@ -202,6 +202,15 @@
       "status": "MATCH"
     },
     {
+      "id": "srandom_reseed",
+      "expected": "a=2746317213\nb=2746317213",
+      "source": "module tb; initial begin $srandom(42); $display(\"a=%0d\",$urandom()); $srandom(42); $display(\"b=%0d\",$urandom()); $finish; end endmodule",
+      "returncode": 0,
+      "stdout": "a=2746317213\nb=2746317213\n",
+      "stderr": "",
+      "status": "MATCH"
+    },
+    {
       "id": "timescale_multiplier",
       "expected": "",
       "artifact": "trace.vcd",
@@ -210,7 +219,7 @@
       "returncode": 0,
       "stdout": "",
       "stderr": "",
-      "artifact_text": "$date\n    2026-12-08 14:10:16\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
+      "artifact_text": "$date\n    2026-12-10 10:50:44\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
       "status": "MATCH"
     },
     {

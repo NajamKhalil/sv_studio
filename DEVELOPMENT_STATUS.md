@@ -53,6 +53,24 @@ Last updated: 2026-12-08.
   limits. Next: add `$writemem*`/stricter address/range semantics and
   VCS-differential memory-image cases.
 
+### 2026-12-10: seed/reseed and save/restore diagnostics (partial)
+
+- Added `$srandom(seed)` reseed support for the simulator RNG and accepted
+  `+ntb_random_seed=<n>` / `+ntb_random_seed+<n>` as seed-setting CLI plusargs
+  (in addition to `-seed`). Desktop Restart remains a re-elaboration from time 0.
+- `$save/$restore/$checkpoint/$restart/$incsave/$reseed` now fail with explicit
+  unsupported diagnostics (no silent success, no fake state image).
+- New `srandom_reseed` audit probe MATCHES. Source audit now **52 MATCH, 7 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across **60** probes. Four focused tests pass;
+  full suite: **167 passed, 5 skipped** with external Zig configured.
+  Installed Windows build not rebuilt.
+- Matrix Missing -> Partial for save/restore/checkpoint/reseed only. No
+  simulation-state save/restore/checkpoint, no incremental save, no VCS
+  save/restore command/file compatibility, and no VCS-identical random-stream
+  validation. `docs/SAVE_RESTORE.md` records limits. Next: only claim more if a
+  real state-serialization/checkpoint format and restore semantics are
+  implemented and differentially validated.
+
 ### 2026-12-08: limited program/reactive scheduling
 
 - Parsed/instantiated program blocks with initial/final processes; program

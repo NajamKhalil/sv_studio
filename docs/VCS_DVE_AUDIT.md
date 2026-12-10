@@ -248,7 +248,7 @@ Status meanings:
 | System tasks/functions and file I/O | Partial/broken | A01/A02; `$typename` grouped with width-returning functions; incomplete read/format support |
 | Memory read/write tasks | Missing | `$readmemh` silently ignored; memory storage absent |
 | Plusarg querying/seeding | Partial/broken | Prefix matching probe fails; VCS random-seed switch treated as plusarg |
-| Save/restore/checkpoint/reseed | Missing | Restart re-elaborates; no serialized simulation state |
+| Save/restore/checkpoint/reseed | Partial | `-seed`/`+ntb_random_seed=` and `$srandom` reseed RNG; save/restore/checkpoint/restart tasks diagnosed; no simulation-state checkpoint/restore. See `docs/SAVE_RESTORE.md`. |
 | PLI/ACC/VPI/DPI/DirectC | Missing | No native ABI/callback/linker layer; `-P` conflict |
 | VHDL/mixed HDL/SystemC/AMS | Missing | File suffix acceptance is not language support |
 | Encrypted/protected IP | Missing | No protection/encryption implementation |
