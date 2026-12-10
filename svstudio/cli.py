@@ -51,7 +51,8 @@ Compile options:
   -s, --top <module>       Top-level module name
   -o, --output <name>      Generated simulator name (default: simv)
   -l, --log <file>         Write compile/simulation messages to a log file
-  -P, --param NAME=VALUE   Override a top-level parameter
+  -P, --param NAME=VALUE   Override a top-level parameter (NOT PLI/VPI table file)
+  -pvalue+NAME=VALUE+...   VCS-style parameter override syntax
   +incdir+dir1+dir2        Add include search directories
   +define+NAME[=VALUE]     Define preprocessor macros
   -y <directory>           Search module-name files on demand
@@ -225,11 +226,21 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.log = next_value(token)
         elif token in ("-P", "-p", "--param"):
             assignment = next_value(token)
+            if token in ("-P",) and "=" not in assignment:
+                raise CliError(
+                    "PLI/ACC/VPI table files via -P <file> are unsupported; "
+                    "use -P NAME=VALUE (or -pvalue+NAME=VALUE) for parameter overrides")
             key, value = parse_param(assignment)
             cfg.params[key] = value
         elif token.startswith("--param=") or token.startswith("-P="):
             key, value = parse_param(token.split("=", 1)[1])
             cfg.params[key] = value
+        elif token.startswith("-pvalue+"):
+            for item in token[len("-pvalue+") :].split("+"):
+                if not item:
+                    continue
+                key, value = parse_param(item)
+                cfg.params[key] = value
         elif token in ("-timescale", "--timescale"):
             cfg.timescale = _parse_timescale(next_value(token))
         elif token.startswith(("--timescale=", "-timescale=")):

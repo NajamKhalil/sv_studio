@@ -224,7 +224,7 @@
         {
           "name": "PLI / ACC / VPI / DPI / DirectC",
           "status": "missing",
-          "note": "No native ABI; -P conflicts with parameter assignment."
+          "note": "No PLI/ACC/VPI/DPI/DirectC runtime or native ABI. -P NAME=VALUE remains a parameter override; -pvalue+NAME=VALUE is accepted; -P <file> PLI table form is rejected explicitly. DPI import/export declarations are diagnosed as unsupported. See docs/FOREIGN_INTERFACES.md."
         },
         {
           "name": "VHDL / mixed HDL / SystemC / AMS",

@@ -373,7 +373,13 @@ class Parser:
     def parse_module_item(self) -> list[A.ModuleItem]:
         token = self.peek()
         if token.text == "import":
+            if self.peek(1).text == '"':
+                raise ParseError("DPI-C/DPI import declarations are unsupported", self.peek())
             return self.parse_imports()
+        if token.text in ("export",):
+            raise ParseError("DPI export declarations are unsupported", token)
+        if token.text == "context":
+            raise ParseError("DPI/context import/export declarations are unsupported", token)
         if token.text == "modport":
             raise ParseError("modport declarations are not implemented", token)
         if token.text == "clocking":

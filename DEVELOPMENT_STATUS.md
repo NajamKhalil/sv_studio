@@ -71,6 +71,22 @@ Last updated: 2026-12-08.
   real state-serialization/checkpoint format and restore semantics are
   implemented and differentially validated.
 
+### 2026-12-10: PLI/VPI/DPI boundary made explicit (still missing)
+
+- Kept foreign-interface support honest (missing): no PLI/ACC/VPI/DPI/DirectC
+  runtime or native ABI. Added explicit diagnostics/boundaries instead of
+  ambiguous behavior.
+- `-P NAME=VALUE` remains a parameter override; added `-pvalue+NAME=VALUE+...`
+  parsing. `-P <file>` (PLI/VPI table-file form) now fails with an explicit
+  message. DPI-C `import`/`export` declarations are diagnosed as unsupported.
+- Added `tests/test_foreign_interfaces.py` (4 tests) and `docs/FOREIGN_INTERFACES.md`.
+  Full suite: **171 passed, 5 skipped** with external Zig configured. Source
+  audit unchanged from prior probe set (**52 MATCH, 7 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across 60 probes). Installed Windows build not rebuilt.
+- Matrix remains Missing for PLI/ACC/VPI/DPI/DirectC (clarified note). Next:
+  only claim progress with a real native interface ABI/loader/callback model and
+  differential tests; do not count syntax rejection as interface support.
+
 ### 2026-12-08: limited program/reactive scheduling
 
 - Parsed/instantiated program blocks with initial/final processes; program

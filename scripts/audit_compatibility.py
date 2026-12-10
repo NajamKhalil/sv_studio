@@ -62,6 +62,8 @@ CASES = [
          args=["+FOOBAR"], expected="match=1"),
     dict(id="srandom_reseed", source='module tb; initial begin $srandom(42); $display("a=%0d",$urandom()); $srandom(42); $display("b=%0d",$urandom()); $finish; end endmodule',
          expected="a=2746317213\nb=2746317213"),
+    dict(id="dpi_import_diagnostic", source='module tb; import "DPI-C" function int c_add(int a, int b); initial $finish; endmodule',
+         expect_error=True, expected="DPI import must be diagnosed"),
     dict(id="timescale_multiplier", source='`timescale 10ns/1ps\nmodule tb; logic a; initial begin $dumpfile("trace.vcd"); a=0; #1 a=1; #1 $finish; end endmodule',
          expected="", artifact="trace.vcd", artifact_contains="#10000"),
     dict(id="unsupported_system_task_diagnostic", body='initial begin $nonexistent_audit_task(); $finish; end',

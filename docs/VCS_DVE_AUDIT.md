@@ -249,7 +249,7 @@ Status meanings:
 | Memory read/write tasks | Missing | `$readmemh` silently ignored; memory storage absent |
 | Plusarg querying/seeding | Partial/broken | Prefix matching probe fails; VCS random-seed switch treated as plusarg |
 | Save/restore/checkpoint/reseed | Partial | `-seed`/`+ntb_random_seed=` and `$srandom` reseed RNG; save/restore/checkpoint/restart tasks diagnosed; no simulation-state checkpoint/restore. See `docs/SAVE_RESTORE.md`. |
-| PLI/ACC/VPI/DPI/DirectC | Missing | No native ABI/callback/linker layer; `-P` conflict |
+| PLI/ACC/VPI/DPI/DirectC | Missing | No native ABI/callback/linker layer. `-P NAME=VALUE` is parameter override only; `-P <file>` PLI-table form rejected explicitly; `-pvalue+` accepted; DPI import/export diagnosed. See `docs/FOREIGN_INTERFACES.md`. |
 | VHDL/mixed HDL/SystemC/AMS | Missing | File suffix acceptance is not language support |
 | Encrypted/protected IP | Missing | No protection/encryption implementation |
 | Race detection/lint controls/profiling | Missing | No dedicated analysis engines/reports |
