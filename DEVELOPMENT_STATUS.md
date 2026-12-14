@@ -17,6 +17,28 @@ Last updated: 2026-12-14.
 
 ## Current work
 
+### 2026-12-14: protected-IP fail-closed boundary (still missing)
+
+- Active IEEE 1735 Verilog/SystemVerilog `` `pragma protect `` and VHDL
+  `` `protect `` directives now produce source-located errors. Included
+  SV files report their original location; inactive preprocessor branches
+  and comments do not falsely reject. Previously `pragma was silently
+  discarded, risking simulation of an empty protected design.
+- Four focused tests pass. Full suite **185 tests, 5 skipped** (no C
+  compiler configured); source audit **56 MATCH, 7 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across **64** probes, including fail-closed
+  `protected_ip_rejection` MATCH. `docs/PROTECTED_IP.md` records researched
+  public IEEE 1735 interoperability references and missing behavior.
+- Feature matrix remains **Missing**: there is no decryption, authorized
+  key management, rights enforcement or protected compilation. An
+  authorized key pair/fixture and a vetted cryptographic backend are
+  needed before implementing and testing real IEEE 1735 flows. The VCS
+  reference release is unselected; vendor private keys are not available.
+  Installed Windows application has not been rebuilt/audited. Next: build
+  an authorized project-owned encrypted-IP fixture, specify supported
+  IEEE 1735 revision/rights, integrate vetted crypto into installer,
+  then test encrypted source directly and via vcs/simv snapshots.
+
 ### 2026-12-14: VHDL concurrent logic and mixed-HDL subset
 
 - Added strict `.vhd`/`.vhdl` frontend parsing one entity/architecture with

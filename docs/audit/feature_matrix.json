@@ -234,7 +234,7 @@
         {
           "name": "Encrypted / protected IP",
           "status": "missing",
-          "note": "No protection implementation."
+          "note": "IEEE 1735 `pragma protect / VHDL `protect blocks now fail closed with source-located diagnostics, including active included files. No decryption, authorized key management, rights checks, protected compilation, or VCS interoperability. Detection is not support. See docs/PROTECTED_IP.md."
         }
       ]
     },

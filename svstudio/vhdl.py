@@ -125,6 +125,11 @@ class VHDLParser:
         return value
 
     def parse(self) -> A.SourceFile:
+        for index, token in enumerate(self.tokens[:-1]):
+            if token.text == "`" and self.tokens[index + 1].text.lower() == "protect":
+                raise VHDLError(
+                    "IEEE 1735 VHDL `protect IP is unsupported: no authorized decryption key",
+                    token.loc)
         while self.at("library") or self.at("use"):
             kind = self.take()
             spelling = []

@@ -194,6 +194,11 @@ class Preprocessor:
                         else:
                             self.default_nettype = "wire"
                             self.current_timescale = None
+                    elif current_active and directive == "pragma" and re.match(
+                            r"protect(?:\s|$)", rest, re.IGNORECASE):
+                        self.diag.error(
+                            "IEEE 1735 `pragma protect IP is unsupported: no authorized "
+                            "decryption key or protected-source implementation", loc)
                     elif directive == "line":
                         pass  # keep physical line information; good enough for diagnostics
                     elif directive not in DIRECTIVES_WITH_NO_OUTPUT:

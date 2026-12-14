@@ -64,6 +64,8 @@ CASES = [
          expected="a=2746317213\nb=2746317213"),
     dict(id="dpi_import_diagnostic", source='module tb; import "DPI-C" function int c_add(output int a); initial $finish; endmodule',
          expect_error=True, expected="Unsupported DPI signature must be diagnosed"),
+    dict(id="protected_ip_rejection", source='module tb;\n`pragma protect begin_protected\n`pragma protect data_block\nAA==\n`pragma protect end_protected\ninitial $finish; endmodule',
+         expect_error=True, expected="Encrypted IP must not compile as empty logic"),
     dict(id="mixed_vhdl_gate", source='module tb; bit a=1,b=0; wire y; logic_gate u(.a(a),.b(b),.y(y)); initial begin #1 $display("mixed=%b",y); $finish; end endmodule',
          files={"gate.vhd": "entity logic_gate is port(a,b: in std_logic; y: out std_logic); end logic_gate;\narchitecture rtl of logic_gate is begin y <= a and not b; end rtl;"},
          args=["gate.vhd"], expected="mixed=1"),
