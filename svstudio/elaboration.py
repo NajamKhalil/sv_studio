@@ -36,6 +36,7 @@ class Instance:
     children: dict[str, "Instance"] = field(default_factory=dict)
     functions: dict[str, A.FunctionDecl] = field(default_factory=dict)
     tasks: dict[str, A.TaskDecl] = field(default_factory=dict)
+    dpi_imports: dict[str, A.DPIImport] = field(default_factory=dict)
     procedural_blocks: list[A.ProceduralBlock] = field(default_factory=list)
     continuous_assigns: list[A.ContinuousAssign] = field(default_factory=list)
     assertions: list[A.AssertionStmt] = field(default_factory=list)
@@ -706,9 +707,18 @@ class Elaborator:
                     continue
                 instance.timing_checks.append(item)
             elif isinstance(item, A.FunctionDecl):
+                if item.name in instance.dpi_imports:
+                    self.diag.error(f"function {item.name!r} conflicts with DPI import", item.loc)
                 instance.functions[item.name] = item
             elif isinstance(item, A.TaskDecl):
+                if item.name in instance.dpi_imports:
+                    self.diag.error(f"task {item.name!r} conflicts with DPI import", item.loc)
                 instance.tasks[item.name] = item
+            elif isinstance(item, A.DPIImport):
+                if item.name in instance.functions or item.name in instance.tasks or item.name in instance.dpi_imports:
+                    self.diag.error(f"duplicate DPI import {item.name!r}", item.loc)
+                else:
+                    instance.dpi_imports[item.name] = item
             elif isinstance(item, A.InstanceDecl):
                 self.instantiate_child(instance, item)
 

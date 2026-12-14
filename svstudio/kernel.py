@@ -198,6 +198,8 @@ class Kernel:
     def __init__(self, design, options: dict | None = None, stdout=None, diag: DiagnosticBag | None = None):
         self.design = design
         self.options = dict(options or {})
+        from .dpi import DPIHost
+        self.dpi = DPIHost(self.options.get("dpi_libraries", []))
         self.diag = diag if diag is not None else DiagnosticBag()
         self.stdout = stdout if stdout is not None else sys.stdout
         self.now = 0  # femtoseconds

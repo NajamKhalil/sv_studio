@@ -223,8 +223,8 @@
         },
         {
           "name": "PLI / ACC / VPI / DPI / DirectC",
-          "status": "missing",
-          "note": "No PLI/ACC/VPI/DPI/DirectC runtime or native ABI. -P NAME=VALUE remains a parameter override; -pvalue+NAME=VALUE is accepted; -P <file> PLI table form is rejected explicitly. DPI import/export declarations are diagnosed as unsupported. See docs/FOREIGN_INTERFACES.md."
+          "status": "partial",
+          "note": "Module-local DPI-C import of signed 32-bit int input arguments and int/void return calls through -sv_lib native shared libraries (source kernel, ctypes), including vcs/simv snapshots. PLI/ACC/VPI/DirectC, DPI exports and other types/modes, native backend, callbacks and full VCS ABI remain missing. -P NAME=VALUE is parameter override, not a PLI table. See docs/FOREIGN_INTERFACES.md."
         },
         {
           "name": "VHDL / mixed HDL / SystemC / AMS",

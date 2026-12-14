@@ -373,8 +373,8 @@ class Parser:
     def parse_module_item(self) -> list[A.ModuleItem]:
         token = self.peek()
         if token.text == "import":
-            if self.peek(1).text == '"':
-                raise ParseError("DPI-C/DPI import declarations are unsupported", self.peek())
+            if self.peek(1).kind == "string":
+                return [self.parse_dpi_import()]
             return self.parse_imports()
         if token.text in ("export",):
             raise ParseError("DPI export declarations are unsupported", token)
@@ -419,6 +419,50 @@ class Parser:
         if token.kind in ("ident", "keyword") and not token.text.startswith("$"):
             return [self.parse_instance()]
         raise ParseError(f"unsupported module item {token.text!r}", token)
+
+    def parse_dpi_import(self) -> A.DPIImport:
+        start = self.expect("import")
+        language = self.advance()
+        if language.kind != "string" or language.text != "DPI-C":
+            raise ParseError("only DPI-C imports are supported", language)
+        if self.at_any({"pure", "context"}):
+            raise ParseError("pure/context DPI imports are not implemented", self.peek())
+        declaration = self.advance()
+        if declaration.text not in ("function", "task"):
+            raise ParseError("expected DPI function or task", declaration)
+        return_kind = "void" if declaration.text == "task" else self.expect_ident().text
+        if return_kind not in ("void", "int", "integer"):
+            raise ParseError("unsupported DPI return type (only int/void)", declaration)
+        if self.at_any({"signed", "unsigned"}):
+            raise ParseError("DPI signed/unsigned qualifiers are not implemented", self.peek())
+        name = self.expect_ident().text
+        c_name = name
+        # Explicit C aliases use import "DPI-C" function int c_name = sv_name(...).
+        # Reject rather than guessing unsupported alias syntax for now.
+        if self.at("="):
+            raise ParseError("DPI C symbol aliases are not implemented", self.peek())
+        self.expect("(")
+        args: list[str] = []
+        while not self.at(")") and self.peek().kind != "eof":
+            if self.at("input"):
+                self.advance()
+            elif self.at_any({"output", "inout", "ref", "const"}):
+                raise ParseError("only input DPI arguments are supported", self.peek())
+            kind = self.expect_ident()
+            if kind.text not in ("int", "integer"):
+                raise ParseError("unsupported DPI argument type (only int)", kind)
+            if self.at_any({"signed", "unsigned"}):
+                raise ParseError("DPI signed/unsigned qualifiers are not implemented", self.peek())
+            self.expect_ident()
+            if self.at("["):
+                raise ParseError("DPI array arguments are not implemented", self.peek())
+            args.append(kind.text)
+            if not self.accept(","):
+                break
+        self.expect(")")
+        self.expect(";")
+        return A.DPIImport(name=name, c_name=c_name, return_kind=return_kind,
+                           args=args, loc=start.loc)
 
     def parse_specify(self) -> list[A.TimingCheck]:
         start = self.expect("specify")

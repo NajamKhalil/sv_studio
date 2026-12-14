@@ -393,6 +393,14 @@ class TaskDecl(ModuleItem):
 
 
 @dataclass
+class DPIImport(ModuleItem):
+    name: str = ""
+    c_name: str = ""
+    return_kind: str = "void"
+    args: list[str] = field(default_factory=list)
+
+
+@dataclass
 class GenerateDecl(ModuleItem):
     items: list[ModuleItem] = field(default_factory=list)
     else_items: list[ModuleItem] = field(default_factory=list)

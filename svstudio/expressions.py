@@ -454,6 +454,11 @@ class Evaluator:
         if instance is None:
             self.warn(f"unknown function {name!r} evaluated as 'x", expr.loc)
             return Bits("x")
+        dpi = instance.dpi_imports.get(name)
+        if dpi is not None:
+            if self.kernel is None:
+                raise ValueError(f"{expr.loc}: DPI-C call requires a simulation kernel")
+            return self.kernel.dpi.call(dpi, [self.eval(arg) for arg in expr.args])
         from .statements import execute_stmt
 
         function = instance.functions.get(name)

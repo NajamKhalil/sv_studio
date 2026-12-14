@@ -53,6 +53,7 @@ Compile options:
   -l, --log <file>         Write compile/simulation messages to a log file
   -P, --param NAME=VALUE   Override a top-level parameter (NOT PLI/VPI table file)
   -pvalue+NAME=VALUE+...   VCS-style parameter override syntax
+  -sv_lib <path>           Load a DPI-C shared library (int input/return subset)
   +incdir+dir1+dir2        Add include search directories
   +define+NAME[=VALUE]     Define preprocessor macros
   -y <directory>           Search module-name files on demand
@@ -111,6 +112,7 @@ class CliConfig:
     cc: str | None = None
     incremental: bool = False
     native_partition: bool = False
+    dpi_libraries: list[str] = field(default_factory=list)
 
 
 class Tee:
@@ -241,6 +243,10 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
                     continue
                 key, value = parse_param(item)
                 cfg.params[key] = value
+        elif token in ("-sv_lib", "--dpi-lib"):
+            cfg.dpi_libraries.append(next_value(token))
+        elif token.startswith(("-sv_lib=", "--dpi-lib=")):
+            cfg.dpi_libraries.append(token.split("=", 1)[1])
         elif token in ("-timescale", "--timescale"):
             cfg.timescale = _parse_timescale(next_value(token))
         elif token.startswith(("--timescale=", "-timescale=")):
@@ -350,7 +356,8 @@ def compilation_options(cfg: CliConfig) -> CompilationOptions:
 
 
 def kernel_options(cfg: CliConfig) -> dict:
-    options: dict = {"seed": cfg.seed, "plusargs": set(cfg.plusargs)}
+    options: dict = {"seed": cfg.seed, "plusargs": set(cfg.plusargs),
+                     "dpi_libraries": list(cfg.dpi_libraries)}
     if cfg.vcd:
         options["vcd"] = cfg.vcd
     if cfg.max_time is not None:
@@ -391,7 +398,11 @@ def simulate(cfg: CliConfig, stream: TextIO) -> int:
     if compilation is None:
         return 1
     report_diagnostics(compilation.diag, stream)
-    kernel = Kernel(compilation.design, options=kernel_options(cfg), stdout=stream, diag=compilation.diag)
+    try:
+        kernel = Kernel(compilation.design, options=kernel_options(cfg), stdout=stream, diag=compilation.diag)
+    except ValueError as exc:
+        stream.write(f"error: {exc}\n")
+        return 1
     code = kernel.run()
     passes = sum(stats.get("pass", 0) for stats in kernel.assertion_stats.values())
     failures = sum(stats.get("fail", 0) for stats in kernel.assertion_stats.values())
@@ -472,6 +483,7 @@ def snapshot_data(cfg: CliConfig) -> dict:
             "plusargs": sorted(cfg.plusargs),
             "stats": cfg.stats,
             "assert_exit": cfg.assert_exit,
+            "dpi_libraries": [str(Path(path).resolve()) for path in cfg.dpi_libraries],
         },
     }
 
@@ -503,6 +515,7 @@ def config_from_snapshot(snapshot_path: Path) -> CliConfig:
     cfg.plusargs = set(run_data.get("plusargs", []))
     cfg.stats = bool(run_data.get("stats", False))
     cfg.assert_exit = bool(run_data.get("assert_exit", False))
+    cfg.dpi_libraries = list(run_data.get("dpi_libraries", []))
     return cfg
 
 
@@ -651,6 +664,8 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
             cfg.seed = runtime.seed
         if runtime.plusargs:
             cfg.plusargs |= runtime.plusargs
+        if runtime.dpi_libraries:
+            cfg.dpi_libraries.extend(runtime.dpi_libraries)
         cfg.stats = cfg.stats or runtime.stats
         cfg.assert_exit = cfg.assert_exit or runtime.assert_exit
         cfg.gui = cfg.gui or runtime.gui

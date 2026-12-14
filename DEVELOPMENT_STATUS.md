@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-08.
+Last updated: 2026-12-14.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,27 @@ Last updated: 2026-12-08.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-14: native DPI-C integer import subset
+
+- Added module-local `import "DPI-C" function int/void` and `task` declarations
+  with signed 32-bit `int` inputs, loaded from native shared libraries through
+  `-sv_lib` / `--dpi-lib`. Calls use `ctypes` with a real C ABI. The CLI records
+  absolute library paths in `vcs` snapshots for `simv` reload; libraries must
+  remain present at runtime. Missing libraries/symbols, x/z arguments and
+  unsupported declarations fail explicitly. `--native` codegen rejects DPI.
+- `tests/test_foreign_interfaces.py` includes native system C-runtime `abs()`
+  calls in direct and snapshot flows, `srand()` void task and negative tests.
+  Full suite **176
+  tests, 5 skipped** (no external C compiler configured); audit **54 MATCH,
+  7 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **62** probes, including
+  Windows native `dpi_c_int_import` MATCH. No VCS differential validation.
+- Matrix Missing -> Partial for this narrow DPI-C input/return subset.
+  PLI/ACC/VPI/DirectC, callbacks, DPI export, rich types, output/inout,
+  context, aliasing, native backend and full VCS ABI remain missing. See
+  `docs/FOREIGN_INTERFACES.md`. Installed product not rebuilt/audited.
+  Next: implement ABI-accurate packed vector/string/open-array marshaling,
+  output/inout and exported callbacks with compiled C fixture tests.
 
 ### 2026-12-08: specify timing-check subset
 

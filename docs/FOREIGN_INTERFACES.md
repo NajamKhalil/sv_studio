@@ -1,19 +1,41 @@
-# PLI / ACC / VPI / DPI / DirectC (missing)
+# Foreign-language interfaces (partial DPI-C)
 
-sv_studio does **not** implement VCS foreign-language interfaces.
+Native DPI-C import calls work for a deliberately small ABI: module-local
+`import "DPI-C" function int name(input int arg, ...);` and
+`import "DPI-C" function void name(...);` / `task name(...)`. `integer`
+is accepted as an alias for `int`; input arguments and results are signed
+32-bit C `int`. Calls execute synchronously through a loaded native shared
+library. For example:
 
-## Current explicit behavior
+```systemverilog
+module tb;
+  import "DPI-C" function int abs(input int value);
+  initial begin
+    $display("%0d", abs(-7));
+    $finish;
+  end
+endmodule
+```
 
-- `-P NAME=VALUE` / `--param NAME=VALUE` is a **parameter override** only.
-- `-pvalue+NAME=VALUE+...` is accepted as VCS-style parameter override syntax.
-- `-P <file>` (PLI/VPI table file form) is rejected explicitly to avoid confusion with parameter overrides.
-- `import "DPI-C" ...` and `export "DPI-C" ...` declarations are diagnosed as unsupported (not silently accepted).
+Run with `svstudio run tb.sv -sv_lib <absolute-path-to-C-library>` or compile
+with `vcs tb.sv -sv_lib <library> -o simv` and then run `simv`. The snapshot
+records the resolved library path, **not** a copy of the library: it must be
+available on the runtime machine. Multiple `-sv_lib` options are searched in
+order. Missing libraries and missing symbols fail visibly; X/Z input integers
+are rejected instead of marshaled as arbitrary values.
 
-## Not implemented
+This is a native C ABI call, not a Python function substitute. The source
+simulator uses `ctypes` to load the library; the separate `--native` backend
+still rejects DPI declarations. Only load libraries you trust: native library
+code runs in the simulator process.
 
-- PLI 1.0 / PLI 2.0 (VPI) / ACC APIs, registration, callbacks, handles, or native ABI.
-- DPI-C/DPI imports/exports, argument marshaling, context/non-context semantics, link/load flow.
-- DirectC.
-- VCS `-P pli.tab` runtime table loading, PLI object loading, VPI shared libraries, or `vpi_startup` discovery.
+**Still missing:** PLI 1.0/2.0, ACC, VPI callbacks/handles/registration,
+DirectC, DPI exports, packed vectors, strings, arrays, output/inout/ref args,
+context/pure imports, C aliases, scope APIs, open arrays, chandle, two-state
+and four-state marshaling beyond signed int, task scheduling semantics,
+native-backend integration, VCS library-name resolution and differential
+ABI verification. Unsupported declarations produce diagnostics.
 
-This remains a missing parity area. Do not treat parameter override support as PLI/VPI/DPI support.
+`-P NAME=VALUE` remains a parameter override, not a PLI table; `-P <file>`
+is rejected. `-pvalue+NAME=VALUE` overrides a parameter. The installed
+Windows package has not yet been rebuilt/audited for this subset.
