@@ -228,8 +228,8 @@
         },
         {
           "name": "VHDL / mixed HDL / SystemC / AMS",
-          "status": "missing",
-          "note": "File suffix acceptance is not language support."
+          "status": "partial",
+          "note": "Strict .vhd/.vhdl entity+architecture frontend executes declared std_logic/bit scalar/vector ports and concurrent logic assignments; mixed SV/VHDL instances and vcs/simv snapshots tested. No VHDL processes/packages/generics, IEEE nine-valued resolution or full timing/conversion; SystemC and AMS remain missing. See docs/VHDL_MIXED.md."
         },
         {
           "name": "Encrypted / protected IP",

@@ -46,6 +46,14 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
             diag.error(f"source file not found: {filename}")
             continue
         raw[str(path)] = read_source_lines(path)
+        if path.suffix.lower() in (".vhd", ".vhdl"):
+            from .vhdl import parse_vhdl
+            source = parse_vhdl(path.read_text(encoding="utf-8"), str(path), diag)
+            sources.append(source)
+            continue
+        if path.suffix.lower() not in (".v", ".sv", ".vh", ".svh"):
+            diag.error(f"unsupported HDL source type {path.suffix!r}: {filename}")
+            continue
         preprocessor = Preprocessor(defines=options.defines, include_dirs=options.include_dirs, diag=diag)
         processed = preprocessor.process(path)
         tokens = Lexer(processed.text, str(path), diag, processed.line_map,
@@ -58,6 +66,7 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
         source = Parser(tokens, diag, class_names=class_names).parse_source(filename)
         source.timescale = source.modules[0].timescale if source.modules else None
         sources.append(source)
+    diag.raise_if_errors()
     diag.raise_if_errors()
     resolve_libraries(options, sources, raw, diag)
     diag.raise_if_errors()

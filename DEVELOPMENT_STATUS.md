@@ -17,6 +17,27 @@ Last updated: 2026-12-14.
 
 ## Current work
 
+### 2026-12-14: VHDL concurrent logic and mixed-HDL subset
+
+- Added strict `.vhd`/`.vhdl` frontend parsing one entity/architecture with
+  scalar/vector `std_logic`/`bit` in/out ports, local signals, and concurrent
+  combinational logic expressions. VHDL is case-insensitive and lowers to
+  the existing four-state digital kernel. SV module instances can connect
+  directly to VHDL entities in the same compile; `vcs`/`simv` snapshots
+  re-elaborate both original source files.
+- Source-located diagnostics reject processes, conditional assignments,
+  unsupported types, undeclared signals, and SystemC/C++ input rather than
+  accepting it as HDL. Five focused tests including mixed runtime and
+  snapshot pass. Full suite **181 tests, 5 skipped** (C compiler unavailable).
+  Source audit **55 MATCH, 7 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across
+  **63** probes including `mixed_vhdl_gate` MATCH.
+- Matrix Missing -> Partial for VHDL/mixed HDL *only*. IEEE nine-value
+  resolution, VHDL processes/packages/generics, timing/type conversion,
+  SystemC and AMS remain missing. See `docs/VHDL_MIXED.md`.
+  Installed Windows product not rebuilt/audited. Next: add real VHDL
+  sequential process scheduling and type resolution with VCS differential
+  tests; SystemC/AMS require separate dedicated runtimes.
+
 ### 2026-12-14: native DPI-C integer import subset
 
 - Added module-local `import "DPI-C" function int/void` and `task` declarations
