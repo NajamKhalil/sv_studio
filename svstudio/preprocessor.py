@@ -50,9 +50,11 @@ class Preprocessor:
         defines: dict[str, str] | None = None,
         include_dirs: list[str] | None = None,
         diag: DiagnosticBag | None = None,
+        protected_keys: dict[str, str] | None = None,
     ) -> None:
         self.diag = diag if diag is not None else DiagnosticBag()
         self.include_dirs = [Path(d) for d in (include_dirs or [])]
+        self.protected_keys = dict(protected_keys or {})
         self.defines: dict[str, Macro] = {}
         self.timescales: list[tuple[int, str, int, str]] = []
         for name, value in (defines or {}).items():
@@ -115,7 +117,7 @@ class Preprocessor:
                 index += 1
         return "".join(result)
 
-    def _process_text(self, text: str, filename: str) -> None:
+    def _process_text(self, text: str, filename: str, line_base: int = 1) -> None:
         self._depth += 1
         if self._depth > 32:
             self.diag.error("include nesting too deep", SourceLocation(filename, 1, 1))
@@ -126,7 +128,7 @@ class Preprocessor:
         index = 0
         while index < len(lines):
             raw = lines[index]
-            line_number = index + 1
+            line_number = line_base + index
             # Join Verilog line continuations.
             while raw.rstrip().endswith("\\") and index + 1 < len(lines):
                 raw = raw.rstrip()[:-1] + " " + lines[index + 1].lstrip()
@@ -196,9 +198,31 @@ class Preprocessor:
                             self.current_timescale = None
                     elif current_active and directive == "pragma" and re.match(
                             r"protect(?:\s|$)", rest, re.IGNORECASE):
-                        self.diag.error(
-                            "IEEE 1735 `pragma protect IP is unsupported: no authorized "
-                            "decryption key or protected-source implementation", loc)
+                        if re.fullmatch(r"protect\s+begin_protected", rest, re.I):
+                            from .protected_ip import decrypt_envelopes
+                            end = index + 1
+                            while end < len(lines) and not re.fullmatch(
+                                    r"\s*`pragma\s+protect\s+end_protected\s*",
+                                    lines[end], re.I):
+                                end += 1
+                            block = "\n".join(lines[index:min(end + 1, len(lines))])
+                            from .diagnostics import DiagnosticError
+                            previous = len(self.diag.items)
+                            try:
+                                plaintext = decrypt_envelopes(block, filename,
+                                                              self.protected_keys, self.diag)
+                            except DiagnosticError:
+                                for item in self.diag.items[previous:]:
+                                    if item.location and item.location.file == filename:
+                                        item.location = SourceLocation(filename,
+                                                                       item.location.line + line_number - 1,
+                                                                       item.location.column)
+                                raise
+                            self._process_text(plaintext, filename, line_base=line_number)
+                            index = end + 1
+                            continue
+                        self.diag.error("IEEE 1735: unsupported protected-source directive",
+                                        loc)
                     elif directive == "line":
                         pass  # keep physical line information; good enough for diagnostics
                     elif directive not in DIRECTIVES_WITH_NO_OUTPUT:

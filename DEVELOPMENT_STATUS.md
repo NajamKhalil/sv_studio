@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-14.
+Last updated: 2026-12-15.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,31 @@ Last updated: 2026-12-14.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-15: authorized protected-source profile (partial)
+
+- Added a strictly limited, project-owned `SVStudio`-key v1-shaped protected
+  envelope decryptor using the `cryptography` package: RSA PKCS#1 v1.5
+  unwraps a 16-byte AES key; AES-128-CBC with prefixed IV and PKCS#7 padding
+  decrypts a base64 HDL block in memory. Active SV `pragma protect and VHDL
+  `protect blocks compile after successful decryption. `--protect-key
+  NAME=private.pem` supplies the key to direct runs and `vcs`; `simv` must
+  receive it again. Snapshots contain encrypted source paths, not key paths,
+  keys, or decrypted text. Packaging build installs the crypto dependency.
+- Focused tests cover real encrypted SV direct/snapshot execution and include
+  files, encrypted VHDL in mixed HDL, wrong key, malformed and rights-managed
+  metadata. Full suite **191 tests, 5 skipped**;
+  source audit **57 MATCH, 7 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across
+  **65** probes, including `protected_ip_authorized` MATCH. These tests use
+  our own generated key/format and do not establish VCS interoperability.
+- Matrix Missing -> Partial, limited to the project-owned profile. No
+  authenticated ciphertext, rights/license enforcement, vendor-key access,
+  confidentiality guarantee against process/debugger/diagnostic access,
+  vendor IP interoperability, or installed-product verification. `--native`
+  with `--protect-key` is rejected to avoid generated-source exposure. See
+  `docs/PROTECTED_IP.md`. Next: authorized external interoperability vectors,
+  authenticity and rights policy, leak review, and standalone Windows smoke
+  test. Never treat a plain CBC envelope as a secure licensing mechanism.
 
 ### 2026-12-14: protected-IP fail-closed boundary (still missing)
 

@@ -233,8 +233,8 @@
         },
         {
           "name": "Encrypted / protected IP",
-          "status": "missing",
-          "note": "IEEE 1735 `pragma protect / VHDL `protect blocks now fail closed with source-located diagnostics, including active included files. No decryption, authorized key management, rights checks, protected compilation, or VCS interoperability. Detection is not support. See docs/PROTECTED_IP.md."
+          "status": "partial",
+          "note": "Project-owned SVStudio-key IEEE 1735 v1-shaped RSA-wrapped AES128-CBC base64 block decrypts and compiles in memory in SV/VHDL; vcs/simv requires the key again, with no key or plaintext in snapshot. Not authenticated, not rights/license enforcing, not vendor IP/VCS-interoperable; plaintext may leak through diagnostics/debugger. See docs/PROTECTED_IP.md."
         }
       ]
     },

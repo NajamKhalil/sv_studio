@@ -66,6 +66,8 @@ CASES = [
          expect_error=True, expected="Unsupported DPI signature must be diagnosed"),
     dict(id="protected_ip_rejection", source='module tb;\n`pragma protect begin_protected\n`pragma protect data_block\nAA==\n`pragma protect end_protected\ninitial $finish; endmodule',
          expect_error=True, expected="Encrypted IP must not compile as empty logic"),
+    dict(id="protected_ip_authorized", expected="protected=7",
+         args=["--protect-key", "AUDIT=owner.pem"]),
     dict(id="mixed_vhdl_gate", source='module tb; bit a=1,b=0; wire y; logic_gate u(.a(a),.b(b),.y(y)); initial begin #1 $display("mixed=%b",y); $finish; end endmodule',
          files={"gate.vhd": "entity logic_gate is port(a,b: in std_logic; y: out std_logic); end logic_gate;\narchitecture rtl of logic_gate is begin y <= a and not b; end rtl;"},
          args=["gate.vhd"], expected="mixed=1"),
@@ -187,7 +189,32 @@ def main() -> int:
     for case in CASES:
         with tempfile.TemporaryDirectory(prefix="svstudio-audit-") as folder:
             cwd = Path(folder)
-            source = case.get("source", f"module tb;\n{case.get('body', '')}\nendmodule\n")
+            if case["id"] == "protected_ip_authorized":
+                import base64
+                from cryptography.hazmat.primitives import padding, serialization
+                from cryptography.hazmat.primitives.asymmetric import padding as rsa_padding, rsa
+                from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+                private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+                (cwd / "owner.pem").write_bytes(private.private_bytes(
+                    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                    serialization.NoEncryption()))
+                key = os.urandom(16)
+                iv = os.urandom(16)
+                padder = padding.PKCS7(128).padder()
+                plain = b'initial begin $display("protected=7"); $finish; end'
+                padded = padder.update(plain) + padder.finalize()
+                encryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+                data = iv + encryptor.update(padded) + encryptor.finalize()
+                wrapped = private.public_key().encrypt(key, rsa_padding.PKCS1v15())
+                source = ('module tb;\n`pragma protect begin_protected\n'
+                          '`pragma protect version=1\n'
+                          '`pragma protect key_keyowner="SVStudio", key_keyname="AUDIT", key_method="rsa"\n'
+                          '`pragma protect key_block\n' + base64.b64encode(wrapped).decode() +
+                          '\n`pragma protect data_method="aes128-cbc"\n'
+                          '`pragma protect data_block\n' + base64.b64encode(data).decode() +
+                          '\n`pragma protect end_protected\nendmodule\n')
+            else:
+                source = case.get("source", f"module tb;\n{case.get('body', '')}\nendmodule\n")
             (cwd / "tb.sv").write_text(source, encoding="utf-8")
             for name, text in case.get("files", {}).items():
                 (cwd / name).write_text(text, encoding="utf-8")

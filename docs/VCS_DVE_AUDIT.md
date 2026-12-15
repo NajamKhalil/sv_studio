@@ -251,7 +251,7 @@ Status meanings:
 | Save/restore/checkpoint/reseed | Partial | `-seed`/`+ntb_random_seed=` and `$srandom` reseed RNG; save/restore/checkpoint/restart tasks diagnosed; no simulation-state checkpoint/restore. See `docs/SAVE_RESTORE.md`. |
 | PLI/ACC/VPI/DPI/DirectC | Partial | Module-local DPI-C imported `int` input/return and `void` calls use real shared libraries via `-sv_lib` in the source kernel, including snapshots. PLI/ACC/VPI/DirectC, DPI exports, other types and full native ABI missing. See `docs/FOREIGN_INTERFACES.md`. |
 | VHDL/mixed HDL/SystemC/AMS | Partial | Strict VHDL entity/architecture concurrent-logic subset executes through the four-state kernel; mixed SV/VHDL instance and snapshot tested. Processes/full VHDL, SystemC and AMS missing. See `docs/VHDL_MIXED.md`. |
-| Encrypted/protected IP | Missing | IEEE 1735 directives in active SV/VHDL sources fail closed with source locations; no authorized decryption, rights enforcement or protected execution. Rejection is not support. See `docs/PROTECTED_IP.md`. |
+| Encrypted/protected IP | Partial | Project-owned key RSA/AES-CBC v1-shaped envelope decrypts and compiles in the source kernel; no authenticated payload, rights/license enforcement, vendor IP or VCS interoperability. See `docs/PROTECTED_IP.md`. |
 | Race detection/lint controls/profiling | Missing | No dedicated analysis engines/reports |
 
 ### Verification and advanced simulation — R1, R4, R5

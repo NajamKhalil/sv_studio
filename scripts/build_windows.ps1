@@ -14,6 +14,8 @@ try {
     if ($LASTEXITCODE) { throw "Cannot install build dependencies" }
     & $buildPython -m build
     if ($LASTEXITCODE) { throw "Python package build failed" }
+    & $buildPython -m pip install "cryptography>=45,<47"
+    if ($LASTEXITCODE) { throw "Cannot install protected-IP crypto dependency" }
     & $buildPython -m PyInstaller --noconfirm --clean packaging\windows\svstudio.spec
     if ($LASTEXITCODE) { throw "Standalone application build failed" }
     $version = (& $buildPython -c "from svstudio import __version__; print(__version__)").Trim()

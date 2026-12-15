@@ -24,6 +24,7 @@ class CompilationOptions:
     top: str | None = None
     params: dict[str | int, int] = field(default_factory=dict)
     timescale: tuple[int, str, int, str] | None = None
+    protected_keys: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -48,13 +49,17 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
         raw[str(path)] = read_source_lines(path)
         if path.suffix.lower() in (".vhd", ".vhdl"):
             from .vhdl import parse_vhdl
-            source = parse_vhdl(path.read_text(encoding="utf-8"), str(path), diag)
+            from .protected_ip import decrypt_envelopes
+            text = decrypt_envelopes(path.read_text(encoding="utf-8"), str(path),
+                                     options.protected_keys, diag, vhdl=True)
+            source = parse_vhdl(text, str(path), diag)
             sources.append(source)
             continue
         if path.suffix.lower() not in (".v", ".sv", ".vh", ".svh"):
             diag.error(f"unsupported HDL source type {path.suffix!r}: {filename}")
             continue
-        preprocessor = Preprocessor(defines=options.defines, include_dirs=options.include_dirs, diag=diag)
+        preprocessor = Preprocessor(defines=options.defines, include_dirs=options.include_dirs,
+                                    diag=diag, protected_keys=options.protected_keys)
         processed = preprocessor.process(path)
         tokens = Lexer(processed.text, str(path), diag, processed.line_map,
                        processed.nettypes, processed.timescale_map).tokenize()
@@ -66,7 +71,6 @@ def compile_sources(options: CompilationOptions, diag: DiagnosticBag | None = No
         source = Parser(tokens, diag, class_names=class_names).parse_source(filename)
         source.timescale = source.modules[0].timescale if source.modules else None
         sources.append(source)
-    diag.raise_if_errors()
     diag.raise_if_errors()
     resolve_libraries(options, sources, raw, diag)
     diag.raise_if_errors()
@@ -138,7 +142,8 @@ def resolve_libraries(options: CompilationOptions, sources: list[A.SourceFile],
                 if path not in cache:
                     library_diag = DiagnosticBag()
                     preprocessor = Preprocessor(defines=options.defines,
-                                                include_dirs=options.include_dirs, diag=library_diag)
+                                                include_dirs=options.include_dirs, diag=library_diag,
+                                                protected_keys=options.protected_keys)
                     processed = preprocessor.process(path)
                     tokens = Lexer(processed.text, str(path), library_diag, processed.line_map,
                                    processed.nettypes, processed.timescale_map).tokenize()

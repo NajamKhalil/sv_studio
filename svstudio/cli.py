@@ -54,6 +54,7 @@ Compile options:
   -P, --param NAME=VALUE   Override a top-level parameter (NOT PLI/VPI table file)
   -pvalue+NAME=VALUE+...   VCS-style parameter override syntax
   -sv_lib <path>           Load a DPI-C shared library (int input/return subset)
+  --protect-key NAME=PEM   Authorized SVStudio IEEE 1735 v1 key (required again by simv)
   +incdir+dir1+dir2        Add include search directories
   +define+NAME[=VALUE]     Define preprocessor macros
   -y <directory>           Search module-name files on demand
@@ -113,6 +114,7 @@ class CliConfig:
     incremental: bool = False
     native_partition: bool = False
     dpi_libraries: list[str] = field(default_factory=list)
+    protected_keys: dict[str, str] = field(default_factory=dict)
 
 
 class Tee:
@@ -247,6 +249,16 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.dpi_libraries.append(next_value(token))
         elif token.startswith(("-sv_lib=", "--dpi-lib=")):
             cfg.dpi_libraries.append(token.split("=", 1)[1])
+        elif token == "--protect-key":
+            key, sep, path = next_value(token).partition("=")
+            if not sep or not key or not path:
+                raise CliError("--protect-key requires NAME=PEM_FILE")
+            cfg.protected_keys[key] = path
+        elif token.startswith("--protect-key="):
+            key, sep, path = token[len("--protect-key="):].partition("=")
+            if not sep or not key or not path:
+                raise CliError("--protect-key requires NAME=PEM_FILE")
+            cfg.protected_keys[key] = path
         elif token in ("-timescale", "--timescale"):
             cfg.timescale = _parse_timescale(next_value(token))
         elif token.startswith(("--timescale=", "-timescale=")):
@@ -352,6 +364,7 @@ def compilation_options(cfg: CliConfig) -> CompilationOptions:
         top=cfg.top,
         params=dict(cfg.params),
         timescale=cfg.timescale,
+        protected_keys=dict(cfg.protected_keys),
     )
 
 
@@ -557,6 +570,10 @@ def native_main(cfg: CliConfig, run: bool = False) -> int:
     """Compile the checked subset directly into an object and native binary."""
     from .native import NativeError, build_native
 
+    if cfg.protected_keys:
+        sys.stderr.write("native: protected-source compilation is unsupported; "
+                         "native generated files may expose plaintext\n")
+        return 2
     if (cfg.gui or cfg.vcd or cfg.ucli_script or cfg.plusargs or cfg.stats
             or cfg.assert_exit or cfg.max_time is not None or cfg.seed != 1
             or cfg.timescale is not None):
@@ -666,6 +683,7 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
             cfg.plusargs |= runtime.plusargs
         if runtime.dpi_libraries:
             cfg.dpi_libraries.extend(runtime.dpi_libraries)
+        cfg.protected_keys.update(runtime.protected_keys)
         cfg.stats = cfg.stats or runtime.stats
         cfg.assert_exit = cfg.assert_exit or runtime.assert_exit
         cfg.gui = cfg.gui or runtime.gui
