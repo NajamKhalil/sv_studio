@@ -6,6 +6,7 @@ from pathlib import Path
 
 from . import ast as A
 from .kernel import Wait
+from .logic import Bits
 
 
 class DebugWait(Wait):
@@ -40,6 +41,28 @@ class DebugController:
         self.step_pending = False
         self._installed_signals: set[str] = set()
         self._installed_times: set[int] = set()
+
+    def set_signal(self, operation: str, path: str, literal: str | None = None) -> None:
+        signal = self.kernel.design.signal_by_path(path)
+        if signal is None:
+            raise ValueError(f"unknown signal: {path}")
+        if operation == "release":
+            if literal is not None:
+                raise ValueError("release takes a signal path only")
+            signal.release_value()
+            return
+        if literal is None:
+            raise ValueError(f"{operation} requires a value")
+        try:
+            value = Bits.parse(literal)
+        except ValueError as exc:
+            raise ValueError(f"invalid signal value {literal!r}: {exc}") from exc
+        if operation == "deposit":
+            signal.deposit_value(value)
+        elif operation == "force":
+            signal.force_value(value)
+        else:
+            raise ValueError(f"unsupported signal control: {operation}")
 
     def add_line(self, file: str, line: int) -> None:
         if line <= 0:

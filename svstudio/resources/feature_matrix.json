@@ -464,7 +464,7 @@
         {
           "name": "Docking / linked views / persisted preferences",
           "status": "partial",
-          "note": "Hierarchy selection updates Data and Source; Wave opens from Data. Panes resize but do not dock; preferences and session persistence absent."
+          "note": "Hierarchy selection updates Data and Source; Wave opens from Data. Native JSON sessions restore window geometry/active view/zoom, but panes do not dock and comprehensive preferences remain absent."
         },
         {
           "name": "Interactive run/pause/time-step/restart",
@@ -484,7 +484,7 @@
         {
           "name": "Line/signal/time/task/assertion breakpoints",
           "status": "partial",
-          "note": "Native debugger supports pre-statement file/line, signal-change and time-tick pause/resume breakpoints with headless regressions. Task/assertion/conditional breakpoints, persistence and VCS/DVE parity remain missing. See docs/DEBUG_BREAKPOINTS.md."
+          "note": "Native debugger supports pre-statement file/line, signal-change and time-tick pause/resume breakpoints; native JSON session now persists configuration. Task/assertion/conditional breakpoints and VCS/DVE parity remain missing. See docs/DEBUG_BREAKPOINTS.md."
         },
         {
           "name": "Hierarchy browser and object list",
@@ -494,7 +494,7 @@
         {
           "name": "Source view with active-line highlighting",
           "status": "partial",
-          "note": "Shows selected instance's source file and highlights its module declaration. No execution-line tracking or active-line highlight."
+          "note": "Shows selected instance source, module declaration and pending procedural statement line at source breakpoints. No call-stack-aware cross navigation or full annotations."
         },
         {
           "name": "Interactive expression evaluation / watch",
@@ -503,18 +503,18 @@
         },
         {
           "name": "Deposit / force / release controls",
-          "status": "missing",
-          "note": "Console has no deposit/force commands."
+          "status": "partial",
+          "note": "Native debugger deposit variable, force/release signal controls update the live kernel; HDL assignment supersedes deposit. No full VCS net strength/timing semantics or conditional force. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "DVE Tcl command language / session scripts",
-          "status": "missing",
-          "note": "str.split dispatcher only."
+          "status": "partial",
+          "note": "Console parses Tcl-list-style braced/quoted arguments; bounded source scripts run supported native commands and stop at first error. No Tcl evaluation, variable/substitution/procedure control or DVE Tcl API compatibility. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "Save/load sessions, layouts, signal groups",
-          "status": "missing",
-          "note": "No persistence."
+          "status": "partial",
+          "note": "Native JSON session save/load persists signal groups, watches, waves, zoom, active view/scope, window geometry and breakpoints. No VCS/DVE session file interchange or simulation-state save. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "Live waveform drawing",
@@ -548,8 +548,8 @@
         },
         {
           "name": "Waveform grouping / reordering / save lists",
-          "status": "missing",
-          "note": "Selection/add only."
+          "status": "partial",
+          "note": "Named native signal groups and selected waveform paths are saved/loaded in native JSON sessions. No DVE signal-group format, reordering or virtual wave operations. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "Waveform comparison / difference reports",

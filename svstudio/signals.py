@@ -93,6 +93,16 @@ class Signal:
         self.value = normalized
         self.notify()
 
+    def deposit_value(self, value: Bits) -> None:
+        """One variable write: the next HDL assignment supersedes the deposit."""
+        if not self.is_variable:
+            raise ValueError(f"deposit requires a variable signal: {self.path}")
+        if self.forced is not None:
+            raise ValueError(f"release forced signal before deposit: {self.path}")
+        if not hasattr(self, "_deposit_driver"):
+            self._deposit_driver = object()
+        self.drive(self._deposit_driver, value)
+
     def release_value(self) -> None:
         """Remove a force and restore the driver-resolved value."""
         if self.forced is None:

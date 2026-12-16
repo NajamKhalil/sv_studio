@@ -191,7 +191,7 @@ identified separately.
 | A13 / P1 | CLI option meaning conflicts | **Static:** VCS `-P` means PLI table, but here means parameter assignment; `-f` and `-F` are identical; legacy runtime `-s` is parsed as a top-module option needing an argument. R1/R2 versus `cli.py:parse_options`. |
 | A14 / P1 | Post-processing does not preserve writer hierarchy/precision | **Static:** `vcd.py:24–29` emits a synthetic `top` and flattens names; time is truncated to 1 ps at line 49. The newer VCD reader cannot recover information the writer discarded. |
 | A15 / P1 | Runtime failure exit status is unreliable | **Static:** `Process.step` catches failures and `Kernel.report_error` records them without setting a nonzero exit status; batch `--assert-exit` only addresses assertion failures. |
-| A16 / P2 | Native desktop is not a DVE UI replica | **Static:** no DVE menu system, source breakpoints, schematics, driver tracing, memory window, session save/load, preferences, or DVE Tcl command implementation. See `desktop.py`. |
+| A16 / P2 | Native desktop is not a DVE UI replica | **Current:** basic source/line/signal/time stops and JSON session persistence exist; schematics, driver tracing, memory window, DVE Tcl APIs, full layout/preferences and visual parity remain missing. See `desktop.py`. |
 
 P0 = fix before relying on simulation results or debugger responsiveness.
 P1 = fundamental compatibility blocker. P2 = missing workflow/UI capabilities.
@@ -280,24 +280,24 @@ Status meanings:
 | --- | --- | --- |
 | Native application launch | Partial | Real Tk windows, packaged runtime; not DVE interface parity |
 | DVE menu/toolbar/keybinding/layout parity | Missing | Small custom toolbar and split panes |
-| Docking, multiple linked views and persistent preferences | Missing | Fixed pane layout; no state persistence |
+| Docking, multiple linked views and persistent preferences | Partial | JSON sessions restore window geometry and active view; docking and comprehensive preferences missing |
 | Interactive simulation control | Partial | Run/pause/time-step/restart; A07 robustness issue |
 | Absolute/relative time controls with units | Partial | Integer design-unit stepping only |
 | Source-level step/next/finish/call-stack navigation | Partial | Native Tk debugger Step Source/F11 pauses before the next procedural AST statement and highlights its line; next/finish and call stack missing. See `docs/DEBUG_BREAKPOINTS.md`. |
 | Line/signal/time/task/assertion/conditional breakpoints | Partial | Native debugger line, signal-change and time breakpoints pause/resume the kernel; task/assertion/conditional breakpoints missing. See `docs/DEBUG_BREAKPOINTS.md`. |
 | Hierarchy browser and signal/object list | Partial | Basic instance tree and binary values; no full object model |
-| Source view with active line, search and annotations | Partial | Lists all loaded files; no execution highlighting/cross-navigation |
+| Source view with active line, search and annotations | Partial | Selected module source and paused statement line highlighted; no full search/cross-navigation |
 | Interactive expression evaluation/watch lists | Missing/partial | `get` resolves a signal path only |
-| Deposit/force/release controls | Missing | Console does not implement them |
-| Native DVE Tcl command language/session scripts | Missing | `str.split()` command dispatch; `dve -session` rejected |
-| Save/load session/layout/signal groups | Missing | No persistence |
+| Deposit/force/release controls | Partial | Console drives live kernel variables/signals; no full VCS force timing/strength. See `docs/DVE_CONTROLS.md`. |
+| Native DVE Tcl command language/session scripts | Partial | Tcl-list-style arguments and bounded source scripts for native commands; no Tcl evaluation or DVE Tcl APIs; `dve -session` still rejected. See `docs/DVE_CONTROLS.md`. |
+| Save/load session/layout/signal groups | Partial | Native JSON persists groups, watches, waves, zoom, view/scope, geometry and breakpoints, not DVE files or simulator state. See `docs/DVE_CONTROLS.md`. |
 | Basic live waveform drawing | Partial | Canvas segments from signal history; redraws every selected transition |
 | Post-process waveform zoom/scroll/cursor | Partial | VCD viewer implements these; not equivalent to full live-view tooling |
 | Multiple markers/deltas/edge search/value search | Missing | Single offline cursor, no search/measurement system |
 | Radix, signed/enum/ASCII/analog display controls | Missing | Binary-oriented drawing only |
 | X/Z rendering fidelity and delta/glitch views | Broken/partial | Scalar Z drawn as low; same-timestamp history collapsed; no glitch view |
 | Bus expansion/virtual signals/expressions | Missing | No waveform expression or bus management model |
-| Waveform grouping/reordering/save lists | Missing | Selection/add-only behavior |
+| Waveform grouping/reordering/save lists | Partial | Named signal groups and wave selections persist in native JSON; reordering and DVE interchange missing |
 | Waveform comparisons and difference reports | Missing | No compare engine/UI |
 | VPD native read/write/live database tracking | Missing | A10 |
 | FSDB/FST database interoperability | Missing | Explicitly rejected; no readers/writers |

@@ -17,6 +17,33 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-16: native debugger controls and session subset
+
+- Native Tk console now drives live signals with `deposit`, `force` and
+  `release`. Deposit is a one-time variable write superseded by the next
+  HDL assignment; force overrides the resolved value until release. This
+  reuses the signal kernel, not placeholder controls. Focused regression
+  checks the behavior across scheduled assignments and rejects invalid
+  signals/literals.
+- Tcl-list-style quoting replaces whitespace splitting for single commands.
+  Bounded `source` scripts execute supported native commands and stop at
+  first error; Tcl evaluation, substitution, procedures and DVE Tcl APIs
+  are **not** implemented. Native JSON session save/load (also File menu)
+  restores signal groups, wave/watch selections, breakpoint configuration,
+  active scope/view, zoom and window geometry; loader rejects invalid signal
+  paths before changing the UI. This is not DVE session interchange or
+  simulator-state persistence. See `docs/DVE_CONTROLS.md`.
+- Matrix and DVE audit mark all three requested categories **Partial**,
+  updating related source-view, layout and waveform-group notes. Full suite:
+  **208 tests, 5 skipped**; 10 focused debugger/session tests passed. Status
+  freshness check passed. No installed Windows build audit or differential
+  VCS/DVE validation for these controls.
+- Next: investigate actual DVE Tcl API and session formats for a selected
+  reference release; implement supported Tcl semantics and session migration
+  with explicit compatibility tests. Extend force/deposit to net/strength
+  and scheduler semantics with reference behavior checks. Rebuild and test
+  the standalone Windows installer outside the checkout.
+
 ### 2026-12-16: native debugger source stepping and breakpoint subset
 
 - Added opt-in kernel `DebugController` / `DebugWait` that pauses a process

@@ -6,6 +6,8 @@ import unittest
 from svstudio.compiler import CompilationOptions, compile_sources
 from svstudio.debug_control import DebugController
 from svstudio.kernel import Kernel
+from svstudio.logic import Bits
+from svstudio.signals import Signal
 
 try:
     from .support import source_files
@@ -88,6 +90,34 @@ class DebugControlTests(unittest.TestCase):
                 control.add_signal("tb.missing")
             with self.assertRaises(ValueError):
                 control.add_time(-1)
+
+    def test_deposit_force_and_release_on_live_signal(self):
+        with source_files({"tb.sv": SOURCE}) as root:
+            kernel, control, output = self.setup_kernel(root)
+            signal = kernel.design.signal_by_path("tb.a")
+            control.set_signal("deposit", "tb.a", "1")
+            self.assertEqual(str(signal.value), "1")
+            control.set_signal("force", "tb.a", "0")
+            self.assertEqual(str(signal.value), "0")
+            while kernel.advance(kernel.time_unit_fs):
+                pass
+            self.assertEqual(str(signal.value), "0")  # HDL assignment blocked by force
+            control.set_signal("release", "tb.a")
+            self.assertEqual(str(signal.value), "1")
+            control.set_signal("deposit", "tb.a", "1'b1")
+            while kernel.advance(2 * kernel.time_unit_fs):
+                pass
+            self.assertEqual(str(signal.value), "0")  # next HDL assignment supersedes deposit
+            with self.assertRaises(ValueError):
+                control.set_signal("deposit", "tb.missing", "1")
+            with self.assertRaises(ValueError):
+                control.set_signal("force", "tb.a", "not-a-number")
+            control.set_signal("force", "tb.a", "1")
+            with self.assertRaises(ValueError):
+                signal.deposit_value(Bits("0"))
+            with self.assertRaises(ValueError):
+                Signal("net", kind="wire").deposit_value(Bits("0"))
+            kernel.close()
 
 
 if __name__ == "__main__":

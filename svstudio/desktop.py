@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 
 from .compiler import compile_sources
 from .kernel import Kernel
@@ -22,11 +22,15 @@ class Debugger:
         self.watched = []
         self.zoom = 1
         self.cursor_time = None
+        self.signal_groups = {}
         root.title("sv_studio — Native Simulation Debugger")
         root.geometry("1280x800")
         root.protocol("WM_DELETE_WINDOW", self.close)
         menu = tk.Menu(root)
         file_menu = tk.Menu(menu, tearoff=False)
+        file_menu.add_command(label="Save Session", command=self.save_session_dialog)
+        file_menu.add_command(label="Load Session", command=self.load_session_dialog)
+        file_menu.add_separator()
         file_menu.add_command(label="Exit", command=self.close)
         menu.add_cascade(label="File", menu=file_menu)
         edit = tk.Menu(menu, tearoff=False)
@@ -165,7 +169,7 @@ class Debugger:
         ttk.Label(status_bar, textvariable=self.active_scope).pack(side="left", padx=4)
         ttk.Label(status_bar, textvariable=self.status).pack(side="right")
         self.initialize()
-        self.log("Commands: run [time], step [time], source-step, break line N | signal PATH | time N, where, stop, restart, time, get <signal>, add <signal>\n")
+        self.log("Commands: run, step, source-step, break line|signal|time, deposit|force|release, group, session save|load, source SCRIPT, get, add, where\n")
 
     def initialize(self):
         self.output = io.StringIO()
@@ -476,16 +480,30 @@ class Debugger:
         self.compilation = compilation
         self.initialize()
 
+    def save_session_dialog(self):
+        filename = filedialog.asksaveasfilename(parent=self.root, defaultextension=".json")
+        if filename:
+            self.execute_text(f"session save {{{filename}}}")
+
+    def load_session_dialog(self):
+        filename = filedialog.askopenfilename(parent=self.root)
+        if filename:
+            self.execute_text(f"session load {{{filename}}}")
+
     def execute(self, event=None):
         text = self.command.get()
         self.command.delete(0, "end")
+        self.execute_text(text)
+
+    def execute_text(self, text, *, allow_source=True, strict=False):
+        from .debug_session import parse_command
         self.log(f"> {text}\n")
-        words = text.split()
-        if not words:
-            return
         self.command_history.insert("end", text)
         self.command_history.see("end")
         try:
+            words = parse_command(text, self.root.tk)
+            if not words:
+                return
             cmd, *args = words
             if cmd in ("run", "step") and len(args) <= 1:
                 if args or cmd == "step":
@@ -515,6 +533,54 @@ class Debugger:
                 self.log(f"breakpoint added: {kind} {value}\n")
             elif cmd == "where" and not args:
                 self.log(f"{self.debug_control.scope} {self.debug_control.location or self.debug_control.reason}\n")
+            elif cmd in ("deposit", "force") and len(args) == 2:
+                self.debug_control.set_signal(cmd, args[0], args[1])
+                self.refresh()
+            elif cmd == "release" and len(args) == 1:
+                self.debug_control.set_signal(cmd, args[0])
+                self.refresh()
+            elif cmd == "group" and len(args) >= 2:
+                operation, name, *paths = args
+                if operation == "create" and paths:
+                    if name in self.signal_groups:
+                        raise ValueError(f"signal group already exists: {name}")
+                    for path in paths:
+                        if self.kernel.design.signal_by_path(path) is None:
+                            raise ValueError(f"unknown signal: {path}")
+                    self.signal_groups[name] = list(dict.fromkeys(paths))
+                elif operation == "add" and paths and name in self.signal_groups:
+                    for path in paths:
+                        if self.kernel.design.signal_by_path(path) is None:
+                            raise ValueError(f"unknown signal: {path}")
+                    self.signal_groups[name] = list(dict.fromkeys([*self.signal_groups[name], *paths]))
+                elif operation == "show" and not paths and name in self.signal_groups:
+                    self.selected = list(dict.fromkeys([*self.selected, *self.signal_groups[name]]))
+                    self.focus_wave()
+                    self.draw()
+                else:
+                    raise ValueError("group create/add NAME SIGNAL... or group show NAME")
+            elif cmd == "session" and len(args) == 2:
+                from .debug_session import load_session, save_session
+                if args[0] == "save":
+                    save_session(self, args[1])
+                elif args[0] == "load":
+                    load_session(self, args[1])
+                else:
+                    raise ValueError("session expects save or load")
+            elif cmd == "source" and len(args) == 1 and allow_source:
+                from pathlib import Path
+                script = Path(args[0])
+                if script.stat().st_size > 65536:
+                    raise ValueError("session script exceeds 64 KB")
+                lines = script.read_text(encoding="utf-8").splitlines()
+                if len(lines) > 1000:
+                    raise ValueError("session script exceeds 1000 lines")
+                for line in lines:
+                    if line.strip() and not line.lstrip().startswith("#"):
+                        if parse_command(line, self.root.tk)[:1] in (
+                                ["run"], ["step"], ["source-step"], ["restart"]):
+                            raise ValueError("simulation-control commands in session scripts are not supported")
+                        self.execute_text(line, allow_source=False, strict=True)
             elif cmd == "restart" and not args:
                 self.restart()
             elif cmd == "time" and not args:
@@ -530,8 +596,10 @@ class Debugger:
                     self.draw()
             else:
                 raise ValueError("unsupported command or arguments")
-        except ValueError as exc:
+        except (ValueError, OSError, KeyError, TypeError) as exc:
             self.log(f"error: {exc}\n")
+            if strict:
+                raise
 
     def close(self):
         self.pause()

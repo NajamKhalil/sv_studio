@@ -1,0 +1,117 @@
+"""Restricted Tcl-list command parsing and native debugger session JSON."""
+
+from __future__ import annotations
+
+import json
+import re
+import tkinter as tk
+from pathlib import Path
+
+
+def parse_command(text: str, tcl=None) -> list[str]:
+    """Parse Tcl list quoting/braces, without evaluating Tcl substitutions."""
+    if ";" in text or "\n" in text or "\r" in text:
+        raise ValueError("one command per line; Tcl substitutions and command chaining are unsupported")
+    try:
+        return list((tcl or tk.Tcl()).splitlist(text))
+    except tk.TclError as exc:
+        raise ValueError(f"invalid Tcl-style command: {exc}") from exc
+
+
+def save_session(app, filename: str) -> None:
+    data = {
+        "format": "svstudio-native-session-v1",
+        "scope": app.hierarchy.selection()[0] if app.hierarchy.selection() else "",
+        "waves": list(app.selected),
+        "watches": list(app.watched),
+        "zoom": app.zoom,
+        "window_geometry": app.root.geometry(),
+        "active_view": app.views.index(app.views.select()),
+        "groups": app.signal_groups,
+        "breakpoints": {
+            "lines": [list(item) for item in sorted(app.debug_control.lines)],
+            "signals": sorted(app.debug_control.signals),
+            "times": sorted(app.debug_control.times),
+        },
+    }
+    Path(filename).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def load_session(app, filename: str) -> None:
+    path = Path(filename)
+    if path.stat().st_size > 1_000_000:
+        raise ValueError("session file exceeds 1 MB")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid session JSON: {exc}") from exc
+    if not isinstance(data, dict) or data.get("format") != "svstudio-native-session-v1":
+        raise ValueError("unsupported session format")
+    try:
+        waves, watches, groups = data["waves"], data["watches"], data["groups"]
+        breaks = data["breakpoints"]
+        lines, signals, times = breaks["lines"], breaks["signals"], breaks["times"]
+        zoom, scope = data["zoom"], data["scope"]
+        geometry, view = data["window_geometry"], data["active_view"]
+    except (KeyError, TypeError) as exc:
+        raise ValueError("incomplete session data") from exc
+    if not isinstance(waves, list) or not isinstance(watches, list):
+        raise ValueError("invalid session signal lists")
+    if not isinstance(groups, dict) or any(not isinstance(name, str) or
+                                            not isinstance(items, list)
+                                            for name, items in groups.items()):
+        raise ValueError("invalid signal groups")
+    paths = [*waves, *watches, *(item for values in groups.values() for item in values)]
+    if not isinstance(signals, list):
+        raise ValueError("invalid session signal breakpoints")
+    paths += signals
+    if any(not isinstance(item, str) or app.kernel.design.signal_by_path(item) is None
+           for item in paths):
+        raise ValueError("session references an unknown signal")
+    if (not isinstance(lines, list) or not isinstance(times, list) or
+            any(not isinstance(item, list) or len(item) != 2 or
+                not isinstance(item[0], str) or type(item[1]) is not int or
+                item[1] <= 0 for item in lines) or
+            any(type(tick) is not int or tick < 0 or
+                tick * app.kernel.time_unit_fs < app.kernel.now for tick in times)):
+        raise ValueError("invalid or expired session breakpoint")
+    if type(zoom) not in (int, float) or not 1 <= zoom <= 64:
+        raise ValueError("invalid session zoom")
+    if not isinstance(scope, str):
+        raise ValueError("invalid session scope")
+    if scope and scope not in app.instances:
+        raise ValueError("session references an unknown scope")
+    if (not isinstance(geometry, str) or
+            not re.fullmatch(r"\d+x\d+(?:[+-]\d+[+-]\d+)?", geometry) or
+            type(view) is not int or not 0 <= view < len(app.views.tabs())):
+        raise ValueError("invalid session window layout")
+    app.selected = list(dict.fromkeys(waves))
+    app.watched = list(dict.fromkeys(watches))
+    app.signal_groups = {name: list(dict.fromkeys(items)) for name, items in groups.items()}
+    app.zoom = zoom
+    app.debug_control.lines = set((file, line) for file, line in lines)
+    app.debug_control.signals = set(signals)
+    app.debug_control.times = set(times)
+    app.line_breakpoints = set(app.debug_control.lines)
+    app.signal_breakpoints = set(app.debug_control.signals)
+    app.time_breakpoints = set(app.debug_control.times)
+    if app.kernel.started:
+        app.debug_control.install()
+    app.watch.delete(*app.watch.get_children())
+    for signal in app.watched:
+        app.insert_watch(signal)
+    if app.watched:
+        app.data_tabs.add(app.watch.master, text="Watch")
+    else:
+        app.data_tabs.hide(app.watch.master)
+    if scope:
+        if not app.hierarchy.exists(scope):
+            app.scope_filter.set("")
+            app.filter_hierarchy()
+        app.hierarchy.selection_set(scope)
+        app.show_scope()
+    if app.selected:
+        app.focus_wave()
+    app.root.geometry(geometry)
+    app.views.select(app.views.tabs()[view])
+    app.refresh()
