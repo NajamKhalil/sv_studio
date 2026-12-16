@@ -105,6 +105,49 @@ class WaveControlsTests(unittest.TestCase):
             finally:
                 root.destroy()
 
+    def test_bus_expansion_slice_and_virtual_wave_expression(self):
+        import tkinter as tk
+        from svstudio.desktop import Debugger
+        source = (
+            "module tb;\n"
+            "  logic [3:0] a;\n"
+            "  logic b;\n"
+            "  initial begin a = 4'h0; b = 0; #1 a = 4'ha; b = 1; #1 a = 4'h5; b = 0; #1 $finish; end\n"
+            "endmodule\n")
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(f"desktop display unavailable: {exc}")
+        root.withdraw()
+        with source_files({"tb.sv": source}) as directory:
+            compilation = compile_sources(CompilationOptions(
+                files=[str(directory / "tb.sv")], top="tb"))
+            app = Debugger(root, compilation)
+            try:
+                app.execute_text("virtual diff tb.a[3] ^ tb.b")
+                app.execute_text("slice tb.a [1:0]")
+                app.execute_text("expand tb.a")
+                self.assertIn("expr:diff", app.selected)
+                self.assertIn("tb.a[1:0]", app.selected)
+                self.assertIn("tb.a[3]", app.selected)
+                while app.kernel.advance(3 * app.kernel.time_unit_fs):
+                    pass
+                app.refresh()
+                diff = app.wave_changes("expr:diff")
+                self.assertEqual([value for _, value in diff], ["0"])  # 0^0, 1^1, 0^0
+                low = app.wave_changes("tb.a[1:0]")
+                self.assertEqual([value for _, value in low], ["00", "10", "01"])
+                app.execute_text("virtual top tb.a[3]")
+                self.assertIn("expr:top", app.selected)
+                top = app.wave_changes("expr:top")
+                self.assertEqual([value for _, value in top], ["0", "1", "0"])
+                app.execute_text("find expr:top value 1")
+                self.assertEqual(app.cursor_time, 1 * app.kernel.time_unit_fs)
+                app.execute_text("radix tb.a[1:0] hex")
+                self.assertEqual(app.radices["tb.a[1:0]"], "hex")
+            finally:
+                app.close()
+
 
 if __name__ == "__main__":
     unittest.main()

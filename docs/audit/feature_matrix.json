@@ -543,8 +543,8 @@
         },
         {
           "name": "Bus expansion / virtual signals / expressions",
-          "status": "missing",
-          "note": "No waveform expression model."
+          "status": "partial",
+          "note": "Live native debugger supports bus bit expansion, explicit [msb:lsb] slice rows and named virtual expression rows (~ & | ^ == !=, signal refs/slices) over recorded history; saved in native JSON sessions. No VCD-viewer expressions, no DVE syntax/virtual-bus editing, no analog/transactions. See docs/WAVE_CONTROLS.md."
         },
         {
           "name": "Waveform grouping / reordering / save lists",

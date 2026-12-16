@@ -7,7 +7,9 @@ import re
 import tkinter as tk
 from pathlib import Path
 
-from .wave_controls import RADICES
+from .wave_controls import (
+    RADICES, _parse_bit_range, compile_wave_expression, wave_expression_refs,
+)
 
 
 def parse_command(text: str, tcl=None) -> list[str]:
@@ -31,6 +33,7 @@ def save_session(app, filename: str) -> None:
         "active_view": app.views.index(app.views.select()),
         "groups": app.signal_groups,
         "radices": app.radices,
+        "virtual_waves": dict(getattr(app, "virtual_waves", {})),
         "breakpoints": {
             "lines": [list(item) for item in sorted(app.debug_control.lines)],
             "signals": sorted(app.debug_control.signals),
@@ -70,13 +73,49 @@ def load_session(app, filename: str) -> None:
             not isinstance(name, str) or not isinstance(radix, str) or radix not in RADICES
             for name, radix in radices.items()):
         raise ValueError("invalid session radices")
-    paths += list(radices)
+    virtual_waves = data.get("virtual_waves", {})
+    if not isinstance(virtual_waves, dict) or any(
+            not isinstance(name, str) or not isinstance(expr, str)
+            for name, expr in virtual_waves.items()):
+        raise ValueError("invalid session virtual waves")
+    for name, expr in virtual_waves.items():
+        if not name or name[0].isdigit():
+            raise ValueError("invalid session virtual wave name")
+        try:
+            refs = wave_expression_refs(expr)
+        except Exception as exc:
+            raise ValueError(f"invalid virtual wave expression for {name}: {exc}") from exc
+        for ref in refs:
+            if app.kernel.design.signal_by_path(ref) is None:
+                raise ValueError("session references an unknown signal")
+    def _validate_wave_row(row: str) -> None:
+        if not isinstance(row, str):
+            raise ValueError("session references an unknown signal")
+        if row.startswith("expr:"):
+            if row[5:] not in virtual_waves:
+                raise ValueError("session references an unknown virtual signal")
+            return
+        if "[" in row and row.endswith("]"):
+            path_name, _, suffix = row.rpartition("[")
+            if app.kernel.design.signal_by_path(path_name) is not None:
+                try:
+                    rng = _parse_bit_range("[" + suffix)
+                except Exception as exc:
+                    raise ValueError("session references an invalid bus slice") from exc
+                signal = app.kernel.design.signal_by_path(path_name)
+                if min(rng.msb, rng.lsb) < 0 or max(rng.msb, rng.lsb) >= signal.width:
+                    raise ValueError("session references an invalid bus slice")
+                return
+        if app.kernel.design.signal_by_path(row) is None:
+            raise ValueError("session references an unknown signal")
+
+    for row in [*paths, *list(radices)]:
+        _validate_wave_row(row)
     if not isinstance(signals, list):
         raise ValueError("invalid session signal breakpoints")
-    paths += signals
-    if any(not isinstance(item, str) or app.kernel.design.signal_by_path(item) is None
-           for item in paths):
-        raise ValueError("session references an unknown signal")
+    for item in signals:
+        if not isinstance(item, str) or app.kernel.design.signal_by_path(item) is None:
+            raise ValueError("session references an unknown signal")
     if (not isinstance(lines, list) or not isinstance(times, list) or
             any(not isinstance(item, list) or len(item) != 2 or
                 not isinstance(item[0], str) or type(item[1]) is not int or
@@ -98,6 +137,7 @@ def load_session(app, filename: str) -> None:
     app.watched = list(dict.fromkeys(watches))
     app.signal_groups = {name: list(dict.fromkeys(items)) for name, items in groups.items()}
     app.radices = dict(radices)
+    app.virtual_waves = dict(virtual_waves)
     app.zoom = zoom
     app.debug_control.lines = set((file, line) for file, line in lines)
     app.debug_control.signals = set(signals)

@@ -296,7 +296,7 @@ Status meanings:
 | Multiple markers/deltas/edge search/value search | Partial | Native live and VCD windows have A/B markers, signed delta, forward edge/value searches; no glitch/expression search and live same-tick changes collapse. See `docs/WAVE_CONTROLS.md`. |
 | Radix, signed/enum/ASCII/analog display controls | Partial | Integral binary/hex/octal/unsigned/signed with X/Z preservation; enum-name, ASCII and analog/real plotting missing. See `docs/WAVE_CONTROLS.md`. |
 | X/Z rendering fidelity and delta/glitch views | Broken/partial | Scalar Z drawn as low; same-timestamp history collapsed; no glitch view |
-| Bus expansion/virtual signals/expressions | Missing | No waveform expression or bus management model |
+| Bus expansion/virtual signals/expressions | Partial | Live native debugger has basic bus expansion, explicit bit slices and named virtual boolean/compare expressions over recorded history; no DVE expression language, no VCD-viewer expressions, no transactions/analog. See `docs/WAVE_CONTROLS.md`. |
 | Waveform grouping/reordering/save lists | Partial | Named signal groups and wave selections persist in native JSON; reordering and DVE interchange missing |
 | Waveform comparisons and difference reports | Missing | No compare engine/UI |
 | VPD native read/write/live database tracking | Missing | A10 |

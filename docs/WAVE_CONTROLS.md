@@ -24,9 +24,25 @@ are shown as X or Z, not converted to zero. Live value formatting also
 applies to the Data and Watch panes. Per-signal live radix choices persist
 in native JSON sessions; marker positions do not.
 
+The live debugger also supports a narrow bus/virtual waveform model:
+
+```text
+expand tb.data          # add tb.data plus per-bit rows for a multi-bit bus
+slice tb.data [7:0]     # add an explicit bus slice row
+virtual top tb.data[7]  # add a named expression row
+radix expr:top hex
+find expr:top value 1
+```
+
+Virtual expressions currently support signal references, `[bit]` / `[msb:lsb]`
+selection, `~`, `&`, `|`, `^`, `==` and `!=` over recorded waveform history.
+Saved JSON sessions restore virtual rows and bus slices.
+
 **Limitations:** these are recorded-value searches, not DVE expressions,
 pattern/regex search, glitch detection or conditional triggers. The live
 waveform collapses multiple changes in the same simulator tick. The VCD
 viewer uses VCD ticks; the debugger uses design time units in console
-commands. Enum-name mapping and analog/real plotting remain **Missing**.
+commands. Virtual/slice rows are native-live-debugger only (not the VCD
+post-processing window), and the expression subset is not DVE-compatible.
+Enum-name mapping and analog/real plotting remain **Missing**.
 There is no DVE waveform format parity or installed Windows GUI audit yet.

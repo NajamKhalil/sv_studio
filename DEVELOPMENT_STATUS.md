@@ -17,6 +17,29 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-16: native live waveform bus/virtual expression subset
+
+- Native live debugger now supports basic bus inspection and virtual waveform
+  rows over recorded signal history. New console commands:
+  `expand SIGNAL` (adds bus + per-bit rows), `slice SIGNAL [msb:lsb]`,
+  and `virtual NAME EXPR` (named expression row). Supported expression subset:
+  signal references, `[bit]`/`[msb:lsb]`, `~`, `&`, `|`, `^`, `==`, `!=`.
+  Virtual/slice rows participate in waveform drawing, radix formatting and
+  `find ... edge|rise|fall|value`; names can be targeted as `expr:NAME`.
+  Native JSON sessions persist `virtual_waves` and restore virtual/slice rows.
+  See `docs/WAVE_CONTROLS.md`.
+- Focused Tk regression covers bus expansion, slice rows, virtual expression
+  evaluation, search and radix; session round-trip covers virtual/slice
+  persistence. Full suite: **213 tests, 5 skipped**.
+- Matrix/audit mark “Bus expansion / virtual signals / expressions”
+  **Partial**. Not implemented: DVE expression language/virtual-bus editor,
+  VCD post-process expression rows, analog/transaction/enum display,
+  glitch-aware/delta-cycle-complete measurement, or VCS/DVE UI parity.
+  Status freshness check passed.
+- Next: extend expression model (concat/arith/conditionals) only with tests,
+  add VCD-viewer expression/slice support if kept native, and compare against
+  selected DVE reference behavior. Rebuild/audit standalone Windows install.
+
 ### 2026-12-16: native waveform markers, search and radix subset
 
 - Live debugger and native VCD window now have named A/B markers, signed

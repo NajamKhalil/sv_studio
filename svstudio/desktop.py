@@ -8,7 +8,11 @@ from tkinter import ttk, messagebox, filedialog
 
 from .compiler import compile_sources
 from .kernel import Kernel
-from .wave_controls import Markers, RADICES, find_transition, format_value
+from .logic import Bits
+from .wave_controls import (
+    Markers, RADICES, BitRange, compile_wave_expression, find_transition,
+    format_value, wave_expression_refs, _parse_bit_range,
+)
 
 
 class Debugger:
@@ -26,6 +30,8 @@ class Debugger:
         self.markers = Markers()
         self.radices = {}
         self.signal_groups = {}
+        self.expanded_buses = set()
+        self.virtual_waves = {}  # name -> expression text
         root.title("sv_studio — Native Simulation Debugger")
         root.geometry("1280x800")
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -180,7 +186,7 @@ class Debugger:
         ttk.Label(status_bar, textvariable=self.active_scope).pack(side="left", padx=4)
         ttk.Label(status_bar, textvariable=self.status).pack(side="right")
         self.initialize()
-        self.log("Commands: run, step, source-step, break, deposit|force|release, marker A|B [time], delta, find PATH edge|rise|fall|value [VALUE] [after], radix PATH binary|hex|octal|unsigned|signed, group, session, source, get, add\n")
+        self.log("Commands: run, step, source-step, break, deposit|force|release, marker A|B [time], delta, find NAME edge|rise|fall|value [VALUE] [after], radix NAME binary|hex|octal|unsigned|signed, expand SIGNAL, slice SIGNAL [msb:lsb], virtual NAME EXPR, group, session, source, get, add\n")
 
     def initialize(self):
         self.output = io.StringIO()
@@ -325,10 +331,15 @@ class Debugger:
             self.set_radix(path, radix)
 
     def set_radix(self, path, radix):
-        if self.kernel.design.signal_by_path(path) is None:
-            raise ValueError(f"unknown signal: {path}")
         if radix not in RADICES:
             raise ValueError(f"unsupported radix: {radix}")
+        kind = self._parse_wave_name(path)
+        if kind[0] == "signal" and self.kernel.design.signal_by_path(path) is None:
+            raise ValueError(f"unknown signal: {path}")
+        if kind[0] == "slice":
+            self._resolve_wave_target(path)
+        if kind[0] == "expr":
+            self._resolve_wave_target(path)
         self.radices[path] = radix
         self.refresh()
 
@@ -363,6 +374,180 @@ class Debugger:
         if self.watched:
             self.data_tabs.add(self.watch.master, text="Watch")
             self.data_tabs.select(self.watch.master)
+
+    def _parse_wave_name(self, name: str):
+        if name.startswith("expr:"):
+            return ("expr", name[5:])
+        if "[" in name and name.endswith("]"):
+            path, _, suffix = name.rpartition("[")
+            try:
+                bit_range = _parse_bit_range("[" + suffix)
+            except Exception:
+                return ("signal", name)
+            if self.kernel.design.signal_by_path(path) is not None:
+                return ("slice", path, bit_range)
+        return ("signal", name)
+
+    def _ensure_history(self, path: str):
+        if path not in self.history:
+            signal = self.kernel.design.signal_by_path(path)
+            if signal is None:
+                raise ValueError(f"unknown waveform signal: {path}")
+            self.history[path] = [(0, str(signal.value))]
+        return self.history[path]
+
+    def _resolve_wave_target(self, name: str):
+        kind = self._parse_wave_name(name)
+        if kind[0] == "signal":
+            signal = self.kernel.design.signal_by_path(name)
+            if signal is None:
+                raise ValueError(f"unknown waveform signal: {name}")
+            return name, signal.signed, None
+        if kind[0] == "slice":
+            _, path, bit_range = kind
+            signal = self.kernel.design.signal_by_path(path)
+            if signal is None:
+                raise ValueError(f"unknown waveform signal: {path}")
+            bit_range.slice_bits(Bits("0" * signal.width))
+            return path, False, bit_range
+        expr_name = kind[1]
+        if expr_name not in self.virtual_waves:
+            raise ValueError(f"unknown virtual signal: {expr_name}")
+        return None, False, None
+
+    def wave_label(self, name: str) -> str:
+        kind = self._parse_wave_name(name)
+        if kind[0] == "expr":
+            return f"{kind[1]} = {self.virtual_waves.get(kind[1], '?')}"
+        return name
+
+    def wave_width(self, name: str) -> int:
+        kind = self._parse_wave_name(name)
+        if kind[0] == "signal":
+            signal = self.kernel.design.signal_by_path(name)
+            return signal.width if signal is not None else 1
+        if kind[0] == "slice":
+            return kind[2].width()
+        expr = compile_wave_expression(self.virtual_waves[kind[1]])
+        sample = {}
+        for ref in expr.refs():
+            signal = self.kernel.design.signal_by_path(ref)
+            if signal is None:
+                raise ValueError(f"unknown waveform signal: {ref}")
+            sample[ref] = signal.value
+        return expr.eval(sample).width
+
+    def wave_changes(self, name: str):
+        kind = self._parse_wave_name(name)
+        if kind[0] == "signal":
+            return self._ensure_history(name)
+        if kind[0] == "slice":
+            _, path, bit_range = kind
+            entries = self._ensure_history(path)
+            changes = []
+            for time, value in entries:
+                rendered = str(bit_range.slice_bits(Bits(value.lower())))
+                if not changes or changes[-1][1] != rendered:
+                    if changes and changes[-1][0] == time:
+                        changes[-1] = (time, rendered)
+                    else:
+                        changes.append((time, rendered))
+            return changes
+        expr_name = kind[1]
+        if expr_name not in self.virtual_waves:
+            raise ValueError(f"unknown virtual signal: {expr_name}")
+        expr = compile_wave_expression(self.virtual_waves[expr_name])
+        refs = sorted(expr.refs())
+        histories = {ref: self._ensure_history(ref) for ref in refs}
+        states = {ref: histories[ref][0][1] for ref in refs}
+        indices = {ref: 0 for ref in refs}
+        changes = []
+
+        def render():
+            values = {}
+            for ref in refs:
+                signal = self.kernel.design.signal_by_path(ref)
+                values[ref] = Bits(states[ref]).resize(signal.width, signal.signed)
+            return str(expr.eval(values))
+
+        def emit(time, rendered):
+            if not changes or changes[-1][1] != rendered:
+                if changes and changes[-1][0] == time:
+                    changes[-1] = (time, rendered)
+                else:
+                    changes.append((time, rendered))
+
+        emit(0, render())
+        while True:
+            next_times = [histories[ref][indices[ref] + 1][0]
+                          for ref in refs
+                          if indices[ref] + 1 < len(histories[ref])]
+            if not next_times:
+                break
+            next_time = min(next_times)
+            for ref in refs:
+                entries = histories[ref]
+                while indices[ref] + 1 < len(entries) and entries[indices[ref] + 1][0] == next_time:
+                    indices[ref] += 1
+                    states[ref] = entries[indices[ref]][1]
+            emit(next_time, render())
+        return changes
+
+    def expand_bus(self, path):
+        signal = self.kernel.design.signal_by_path(path)
+        if signal is None:
+            raise ValueError(f"unknown signal: {path}")
+        if signal.width <= 1:
+            raise ValueError("bus expansion requires a multi-bit signal")
+        self.expanded_buses.add(path)
+        rows = [path] + [f"{path}[{bit}]" for bit in range(signal.width - 1, -1, -1)]
+        if path in self.selected:
+            new = []
+            for name in self.selected:
+                if name == path:
+                    for row in rows:
+                        if row not in new:
+                            new.append(row)
+                elif name not in new:
+                    new.append(name)
+            self.selected = new
+        else:
+            for row in rows:
+                if row not in self.selected:
+                    self.selected.append(row)
+        self.focus_wave()
+        self.draw()
+
+    def add_bus_slice(self, path, bit_range_text):
+        signal = self.kernel.design.signal_by_path(path)
+        if signal is None:
+            raise ValueError(f"unknown signal: {path}")
+        bit_range = _parse_bit_range(bit_range_text)
+        bit_range.slice_bits(Bits("0" * signal.width))  # validates bounds
+        name = f"{path}{bit_range.label()}"
+        if name not in self.selected:
+            self.selected.append(name)
+        self.focus_wave()
+        self.draw()
+
+    def add_virtual_wave(self, name, expression):
+        if not name or not name.replace("_", "").isalnum() or name[0].isdigit():
+            raise ValueError("virtual signal name must be an identifier")
+        if self.kernel.design.signal_by_path(name) is not None or name in self.virtual_waves:
+            raise ValueError(f"wave name already exists: {name}")
+        expr = compile_wave_expression(expression)
+        for ref in expr.refs():
+            if self.kernel.design.signal_by_path(ref) is None:
+                raise ValueError(f"unknown waveform signal: {ref}")
+        # validate expression can evaluate against current values
+        values = {ref: self.kernel.design.signal_by_path(ref).value for ref in expr.refs()}
+        expr.eval(values)
+        self.virtual_waves[name] = expression
+        row = f"expr:{name}"
+        if row not in self.selected:
+            self.selected.append(row)
+        self.focus_wave()
+        self.draw()
 
     def remove_watch(self):
         for path in self.watch.selection():
@@ -434,12 +619,15 @@ class Debugger:
                                   fill="#303030")
         for row, name in enumerate(self.selected):
             y = 45 + row * 45
-            self.wave.create_text(8, y, text=name, anchor="w", fill="white")
-            entries = self.history.get(name, [])
+            self.wave.create_text(8, y, text=self.wave_label(name), anchor="w", fill="white")
+            try:
+                entries = self.wave_changes(name)
+            except Exception:
+                entries = [(0, "x")]
             for index, (time, value) in enumerate(entries):
                 stop = entries[index + 1][0] if index + 1 < len(entries) else end
                 x1, x2 = 210 + time * scale, 210 + stop * scale
-                color = "#ff5555" if "x" in value.lower() else "#60df80"
+                color = "#ff5555" if "x" in value.lower() or "z" in value.lower() else "#60df80"
                 level = y - 10 if value == "1" else y + 10
                 if len(value) == 1:
                     self.wave.create_line(x1, level, x2, level, fill=color, width=2)
@@ -598,21 +786,19 @@ class Debugger:
                 self.set_radix(args[0], args[1])
             elif cmd == "find" and len(args) in (2, 3, 4):
                 path, kind, *rest = args
-                signal = self.kernel.design.signal_by_path(path)
-                if signal is None:
-                    raise ValueError(f"unknown signal: {path}")
+                target_path, signed, bit_range = self._resolve_wave_target(path)
                 if kind == "value":
                     if not rest:
                         raise ValueError("find value requires a Verilog literal")
                     from .logic import Bits
-                    value = str(signal.normalize(Bits.parse(rest.pop(0))))
+                    value = str(Bits.parse(rest.pop(0)).resize(self.wave_width(path), signed))
                 else:
                     value = None
                 if len(rest) > 1:
                     raise ValueError("find expects at most one starting time")
                 after = int(rest[0]) * self.kernel.time_unit_fs if rest else (
                     round(self.cursor_time) if self.cursor_time is not None else -1)
-                found = find_transition(self.history[path], after, kind, value)
+                found = find_transition(self.wave_changes(path), after, kind, value)
                 if found is None:
                     self.log(f"no matching transition for {path}\n")
                 else:
@@ -621,6 +807,15 @@ class Debugger:
                     self.draw()
                     self.log(f"{path} {kind} at {found / self.kernel.time_unit_fs:g} "
                              f"{self.kernel.design.time_unit}\n")
+            elif cmd == "expand" and len(args) == 1:
+                self.expand_bus(args[0])
+            elif cmd == "slice" and len(args) == 2:
+                self.add_bus_slice(args[0], args[1])
+            elif cmd == "virtual" and len(args) >= 2:
+                name = args[0]
+                expression = " ".join(args[1:])
+                self.add_virtual_wave(name, expression)
+                self.log(f"virtual wave added: {name}\n")
             elif cmd in ("deposit", "force") and len(args) == 2:
                 self.debug_control.set_signal(cmd, args[0], args[1])
                 self.refresh()
