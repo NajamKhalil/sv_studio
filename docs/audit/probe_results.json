@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-15T04:18:28.169256+00:00",
+  "date": "2026-12-16T06:32:00.992181+00:00",
   "runtime": "source checkout",
   "scope": "Targeted audit probes, not exhaustive conformance or VCS differential testing",
   "summary": {
-    "MATCH": 57,
-    "REJECTED": 7,
+    "MATCH": 59,
+    "REJECTED": 6,
     "UNVERIFIED_ACCEPTANCE": 1
   },
   "results": [
@@ -237,7 +237,7 @@
         "--protect-key",
         "AUDIT=owner.pem"
       ],
-      "source": "module tb;\n`pragma protect begin_protected\n`pragma protect version=1\n`pragma protect key_keyowner=\"SVStudio\", key_keyname=\"AUDIT\", key_method=\"rsa\"\n`pragma protect key_block\nME7+Nhgl6sdxEMo9XK8mh1FlUPo5TdlpfX013GDzleD6ieu+KxsFvlpU7OKvl7Rw2TUOEwbTB2noH6HhYt8g7ws2XIxdYrfuns5E57WbcNIAYThFGoVa0rHVRr/g18VvFOwxPOczyQTvKUHcfPm6SrHmyoZLWB/5hTEs5B6245An2tk9ZXUxCkgwUXBlpwkKLGIAOUHNOs/va7Sy0hPZKUak0DI8fQb1eW35HN1WFbvSpWLKuSGlRm7e3W8XbUIC/U75Vh7AcszPb+KImY4saHmw5a14U4eDgGS9W6l32L267Zq2lQ91W9s3cWkgLfEkytshv907JwWG+WtoM6WJuw==\n`pragma protect data_method=\"aes128-cbc\"\n`pragma protect data_block\nFZjkDrJquKwqx2/iUCn2Ee3JfUI8NG8TihmZiupYySCbuJMn+auUFR9mOKluodWZXyZ84DVq5znCVMGalwTDBES23zC7G0xpZZEPVTsgHRk=\n`pragma protect end_protected\nendmodule\n",
+      "source": "module tb;\n`pragma protect begin_protected\n`pragma protect version=1\n`pragma protect key_keyowner=\"SVStudio\", key_keyname=\"AUDIT\", key_method=\"rsa\"\n`pragma protect key_block\nghrhYFdvL5eaY8ulM2k1VF4W4WonElniJosLFCBTvyJlJGhcAbFe4FNQtApTGsRWFhPYEJeDqaPsE2NJpNRXiuI631TamduLes+BjvkHrWs0Xaq3Wr04PLQo6J6Uxjf7inyrhDGOegwxqDpyUVte3Z6vjLRgn3N8Pi/iXtCJQkJHuGgWxC33jhWt+fIVYto+E0RsObiGw/HNVi8xO3AqNFWeaJxyGe1TQlIPR4qObBkmyDMPbEbvkwZYlhFr1E4lLg+HK5pFPKvxWFXcxf2OSwdLz4gAu26A0pyq2yw6/Mzr8pT95hwP3R4lZoD8ejdkJNuDqM8gTsAIO6n0D3n34g==\n`pragma protect data_method=\"aes128-cbc\"\n`pragma protect data_block\nnY9Jzwy+3u5/pIEW+1aMJIwaG5ngDRVS2MOoCLHhHRre/z7xTBkGIPyf9s3PO48hFm6o9KxwkuBVg06JXGTUst4FzRNMWjXf6IJbS4F+jTU=\n`pragma protect end_protected\nendmodule\n",
       "returncode": 0,
       "stdout": "protected=7\n",
       "stderr": "",
@@ -267,7 +267,7 @@
       "returncode": 0,
       "stdout": "",
       "stderr": "",
-      "artifact_text": "$date\n    2026-12-15 09:18:20\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
+      "artifact_text": "$date\n    2026-12-16 11:31:53\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
       "status": "MATCH"
     },
     {
@@ -502,12 +502,29 @@
     },
     {
       "id": "sva_disable_iff",
-      "expected": "DONE",
-      "source": "module tb;\nlogic clk=0; logic reset=1; always #1 clk=~clk; assert property (@(posedge clk) disable iff(reset) 1); initial begin #3 $display(\"DONE\"); $finish; end\nendmodule\n",
-      "returncode": 1,
-      "stdout": "tb.sv:2:89: error: expected ')', found 'iff'\n",
+      "args": [
+        "--stats",
+        "--assert-exit"
+      ],
+      "expected": "assertions: 1 passed, 0 failed",
+      "source": "module tb;\nbit clk=0, reset=1, data=0; assert property (@(posedge clk) disable iff(reset) data); initial begin #1 clk=1; #1 clk=0; reset=0; data=1; #1 clk=1; #1 $finish; end\nendmodule\n",
+      "returncode": 0,
+      "stdout": "assertions: 1 passed, 0 failed\n",
       "stderr": "",
-      "status": "REJECTED"
+      "status": "MATCH"
+    },
+    {
+      "id": "sva_sampled_values",
+      "args": [
+        "--stats",
+        "--assert-exit"
+      ],
+      "expected": "assertions: 2 passed, 0 failed",
+      "source": "module tb;\nbit clk=0, data=0; assert property (@(posedge clk) ($past(data) === 1'bx) || $rose(data)); initial begin #1 clk=1; #1 clk=0; data=1; #1 clk=1; #1 $finish; end\nendmodule\n",
+      "returncode": 0,
+      "stdout": "assertions: 2 passed, 0 failed\n",
+      "stderr": "",
+      "status": "MATCH"
     },
     {
       "id": "gate_primitive",

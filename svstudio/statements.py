@@ -527,6 +527,16 @@ def make_assertion_generator(item: A.AssertionStmt, scope: Scope, kernel: "Kerne
 
     def generator():
         ev = Evaluator(scope, kernel)
+        if item.disable_iff is not None:
+            def cancel_disabled():
+                if ev.eval(item.disable_iff).to_uint():
+                    state = kernel.property_state.get((id(item), id(scope.instance)))
+                    if state is not None:
+                        state["pending"] = 0
+                        state["expr"] = None
+                        state["samples"].clear()
+            for signal in _signals_for(_read_names(item.disable_iff), scope):
+                signal.add_listener(cancel_disabled)
         while True:
             if item.is_property and item.clock is not None:
                 kind, expr = item.clock

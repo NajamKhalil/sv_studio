@@ -318,8 +318,8 @@
         },
         {
           "name": "SVA sampled value functions / disable iff",
-          "status": "missing",
-          "note": "disable iff rejected by audit probe."
+          "status": "partial",
+          "note": "Clocked properties support limited disable iff cancellation and per-instance one-sample $past/$rose/$fell/$stable/$changed/$sampled with one integral argument. Samples are taken after clock event rather than IEEE preponed region; overlap, multi-clock and full SVA semantics missing. See docs/SVA_SAMPLING.md."
         },
         {
           "name": "Code coverage (line/cond/branch/toggle/FSM)",

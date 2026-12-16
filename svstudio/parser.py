@@ -1144,10 +1144,19 @@ class Parser:
                 control = self.parse_event_control()
                 if control.events:
                     clock = control.events[0]
+            disable_iff = None
+            if self.accept("disable"):
+                if clock is None:
+                    raise ParseError("disable iff requires a supported explicit property clock", self.peek())
+                self.expect("iff")
+                self.expect("(")
+                disable_iff = self.parse_expression()
+                self.expect(")")
             expr = self.parse_expression()
             if wrapped:
                 self.expect(")")
         else:
+            disable_iff = None
             expr = self.parse_expression()
         pass_action = None
         if not self.at("else"):
@@ -1157,7 +1166,8 @@ class Parser:
             action = self.parse_statement()
         else:
             action = None
-        return A.AssertionStmt(kind=kind, expr=expr, action=action, pass_action=pass_action, clock=clock, loc=start.loc,
+        return A.AssertionStmt(kind=kind, expr=expr, action=action, pass_action=pass_action,
+                               clock=clock, disable_iff=disable_iff, loc=start.loc,
                                is_property=is_property)
 
     def parse_event_control(self) -> A.EventControl:

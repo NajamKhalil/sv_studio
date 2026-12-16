@@ -326,6 +326,8 @@ class Evaluator:
 
     def eval_call(self, expr: A.Call) -> Bits:
         name = expr.name
+        if name in ("$past", "$rose", "$fell", "$stable", "$changed", "$sampled"):
+            raise ValueError(f"{expr.loc}: {name} is supported only in a clocked concurrent property")
         if "." in name:
             owner, method = name.rsplit(".", 1)
             resource = self.scope.resource_handle(owner)

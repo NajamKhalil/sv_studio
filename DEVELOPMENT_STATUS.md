@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-16.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,27 @@ Last updated: 2026-12-15.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-16: SVA sampled-value and disable-iff subset
+
+- Clocked `assert property (@(posedge/negedge clk) disable iff(expr) ...)`
+  now suppresses disabled samples and cancels pending simple implication
+  state when the disable signal changes between clocks. An unknown disable
+  condition errors explicitly. Added one-argument integral `$past`, `$rose`,
+  `$fell`, `$stable`, `$changed`, `$sampled` in clocked properties with
+  per-instance/per-property history and sampling even across short-circuited
+  expression branches; unsupported argument signatures fail explicitly.
+- Four focused regression tests passed. Audit probes `sva_disable_iff` and
+  `sva_sampled_values` MATCH; source audit **59 MATCH, 6 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across **66** probes. Full suite **195 tests,
+  5 skipped** (external C compiler unavailable). Matrix Missing -> Partial;
+  see `docs/SVA_SAMPLING.md`.
+- **Not full IEEE SVA:** values are sampled after event resumption rather
+  than the preponed region, and only one outstanding implication attempt is
+  tracked; overlapping attempts, full clock/temporal arguments and VCS
+  differential validation remain pending. Installed product not rebuilt.
+  Next: preponed/observed sampling and multiple independent property
+  attempts, then verify against a selected VCS reference release.
 
 ### 2026-12-15: authorized protected-source profile (partial)
 

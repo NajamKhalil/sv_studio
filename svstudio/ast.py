@@ -268,6 +268,7 @@ class AssertionStmt(Stmt):
     expr: Expr | None = None
     action: Stmt | None = None
     clock: tuple[str, Expr] | None = None
+    disable_iff: Expr | None = None
     is_property: bool = False
 
 
@@ -622,6 +623,8 @@ def walk_stmt(node: Node) -> Iterator[Stmt]:
     elif isinstance(node, AssertionStmt):
         if node.expr:
             yield from walk_expr(node.expr)
+        if node.disable_iff:
+            yield from walk_expr(node.disable_iff)
         if node.clock:
             yield from walk_expr(node.clock[1])
         if node.action:

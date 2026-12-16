@@ -40,16 +40,71 @@ def check_assertion(
     return passed
 
 
-def check_property(stmt: A.AssertionStmt, scope, kernel: "Kernel") -> bool:
+class SampledEvaluator(Evaluator):
+    """Single-clock sample history for the supported sampled-value functions."""
+
+    def __init__(self, scope, kernel, history: dict[int, Bits]):
+        super().__init__(scope, kernel)
+        self.history = history
+        self.current: dict[int, Bits] = {}
+
+    def sample(self, expr: A.Expr) -> None:
+        for node in A.walk_expr(expr):
+            if not isinstance(node, A.Call) or node.name not in (
+                    "$past", "$rose", "$fell", "$stable", "$changed", "$sampled"):
+                continue
+            if len(node.args) != 1:
+                raise ValueError(f"{node.loc}: {node.name} supports exactly one sampled argument")
+            if any(isinstance(child, A.Call) for child in A.walk_expr(node.args[0])):
+                raise ValueError(f"{node.loc}: sampled function arguments cannot contain calls")
+            value = self.eval(node.args[0])
+            if not isinstance(value, Bits):
+                raise ValueError(f"{node.loc}: sampled argument must be integral")
+            self.current[id(node)] = value
+
+    def eval_call(self, expr: A.Call) -> Bits:
+        if expr.name not in ("$past", "$rose", "$fell", "$stable", "$changed", "$sampled"):
+            return super().eval_call(expr)
+        value = self.current[id(expr)]
+        previous = self.history.get(id(expr))
+        if expr.name == "$sampled":
+            return value
+        if expr.name == "$past":
+            return previous if previous is not None else Bits("x" * value.width)
+        if previous is None:
+            if expr.name in ("$rose", "$fell"):
+                previous = Bits("x" * value.width)
+            else:
+                return Bits("x")
+        if expr.name == "$rose":
+            return Bits("1" if previous.text[-1] in "0xz" and value.text[-1] == "1" else "0")
+        if expr.name == "$fell":
+            return Bits("1" if previous.text[-1] in "1xz" and value.text[-1] == "0" else "0")
+        equal = previous.resize(value.width).text == value.text
+        return Bits("1" if (equal if expr.name == "$stable" else not equal) else "0")
+
+
+def check_property(stmt: A.AssertionStmt, scope, kernel: "Kernel") -> bool | None:
     """Evaluate a sampled concurrent property on a clock tick.
 
     Supports ``expr``, ``antecedent |-> consequent``,
     ``antecedent |=> consequent``, ``antecedent ##N consequent`` and simple
     delayed sequences. More complex SVA is parsed but treated conservatively.
     """
-    evaluator = Evaluator(scope, kernel)
     expr = stmt.expr
-    state = kernel.property_state.setdefault(id(stmt), {"pending": 0, "expr": None})
+    state = kernel.property_state.setdefault(
+        (id(stmt), id(scope.instance)), {"pending": 0, "expr": None, "samples": {}})
+    if stmt.disable_iff is not None:
+        disabled = Evaluator(scope, kernel).eval(stmt.disable_iff).to_uint()
+        if disabled is None:
+            raise ValueError(f"{stmt.disable_iff.loc}: unknown disable iff condition is unsupported")
+        if disabled:
+            state["pending"] = 0
+            state["expr"] = None
+            state["samples"].clear()
+            return None
+    evaluator = SampledEvaluator(scope, kernel, state["samples"])
+    evaluator.sample(expr)
 
     def follow() -> bool:
         """Advance a previously armed consequent by one sample."""
@@ -94,4 +149,5 @@ def check_property(stmt: A.AssertionStmt, scope, kernel: "Kernel") -> bool:
         result = value is not None and value != 0
 
     record(kernel, stmt.kind, result, stmt.loc)
+    state["samples"].update(evaluator.current)
     return result
