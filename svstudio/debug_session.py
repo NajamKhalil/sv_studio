@@ -7,6 +7,8 @@ import re
 import tkinter as tk
 from pathlib import Path
 
+from .wave_controls import RADICES
+
 
 def parse_command(text: str, tcl=None) -> list[str]:
     """Parse Tcl list quoting/braces, without evaluating Tcl substitutions."""
@@ -28,6 +30,7 @@ def save_session(app, filename: str) -> None:
         "window_geometry": app.root.geometry(),
         "active_view": app.views.index(app.views.select()),
         "groups": app.signal_groups,
+        "radices": app.radices,
         "breakpoints": {
             "lines": [list(item) for item in sorted(app.debug_control.lines)],
             "signals": sorted(app.debug_control.signals),
@@ -62,6 +65,12 @@ def load_session(app, filename: str) -> None:
                                             for name, items in groups.items()):
         raise ValueError("invalid signal groups")
     paths = [*waves, *watches, *(item for values in groups.values() for item in values)]
+    radices = data.get("radices", {})
+    if not isinstance(radices, dict) or any(
+            not isinstance(name, str) or not isinstance(radix, str) or radix not in RADICES
+            for name, radix in radices.items()):
+        raise ValueError("invalid session radices")
+    paths += list(radices)
     if not isinstance(signals, list):
         raise ValueError("invalid session signal breakpoints")
     paths += signals
@@ -88,6 +97,7 @@ def load_session(app, filename: str) -> None:
     app.selected = list(dict.fromkeys(waves))
     app.watched = list(dict.fromkeys(watches))
     app.signal_groups = {name: list(dict.fromkeys(items)) for name, items in groups.items()}
+    app.radices = dict(radices)
     app.zoom = zoom
     app.debug_control.lines = set((file, line) for file, line in lines)
     app.debug_control.signals = set(signals)

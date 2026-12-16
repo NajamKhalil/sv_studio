@@ -17,6 +17,27 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-16: native waveform markers, search and radix subset
+
+- Live debugger and native VCD window now have named A/B markers, signed
+  B−A measurement and forward edge/rise/fall/value search on recorded
+  transitions. Live console supports `marker`, `delta`, `find` and `radix`;
+  VCD window has search and radix selectors. Integral values display as
+  binary/hex/octal/unsigned/signed; X/Z is preserved or shown as unknown,
+  not silently treated as zero. Live Data/Watch panes use the selected
+  radix, which persists in native JSON sessions. See
+  `docs/WAVE_CONTROLS.md`.
+- Four focused tests cover formatting, marker/search semantics and native
+  live/VCD windows; full suite **212 tests, 5 skipped**. Matrix and DVE
+  audit mark the two requested rows **Partial**. Freshness check passed.
+- Enum-name, ASCII and analog/real plotting are still **Missing**. Live
+  history collapses same-tick changes; no glitch, expression or conditional
+  search, DVE measurement/UI parity or installed Windows build audit.
+  Next: preserve delta-cycle records and implement full multi-cursor/glitch
+  search; add enum metadata and true real/analog channels before claiming
+  those display types. Compare against a selected DVE release and smoke-test
+  a rebuilt standalone Windows installer outside the checkout.
+
 ### 2026-12-16: native debugger controls and session subset
 
 - Native Tk console now drives live signals with `deposit`, `force` and

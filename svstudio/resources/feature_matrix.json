@@ -524,17 +524,17 @@
         {
           "name": "Post-process VCD zoom/scroll/cursor",
           "status": "partial",
-          "note": "Single cursor; basic zoom."
+          "note": "Native VCD viewer supports zoom, cursor, two markers and delta, edge/value search, integral radices. No DVE waveform parity. See docs/WAVE_CONTROLS.md."
         },
         {
           "name": "Multiple markers / deltas / search",
-          "status": "missing",
-          "note": "No measurement system."
+          "status": "partial",
+          "note": "Native live and VCD windows have A/B time markers and signed delta; forward edge/rise/fall/value search through recorded transitions. No glitch, expression or conditional search; live same-tick changes collapse. See docs/WAVE_CONTROLS.md."
         },
         {
           "name": "Radix / signed / enum / analog display",
-          "status": "missing",
-          "note": "Binary-oriented drawing."
+          "status": "partial",
+          "note": "Live debugger and native VCD viewer format integral values in binary/hex/octal/unsigned/signed, preserving X/Z rather than coercing to zero. Enum names and analog/real plotting remain missing. See docs/WAVE_CONTROLS.md."
         },
         {
           "name": "X/Z rendering and delta/glitch views",

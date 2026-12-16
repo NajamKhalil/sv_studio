@@ -8,6 +8,7 @@ from tkinter import ttk, messagebox, filedialog
 
 from .compiler import compile_sources
 from .kernel import Kernel
+from .wave_controls import Markers, RADICES, find_transition, format_value
 
 
 class Debugger:
@@ -22,6 +23,8 @@ class Debugger:
         self.watched = []
         self.zoom = 1
         self.cursor_time = None
+        self.markers = Markers()
+        self.radices = {}
         self.signal_groups = {}
         root.title("sv_studio — Native Simulation Debugger")
         root.geometry("1280x800")
@@ -55,6 +58,10 @@ class Debugger:
         signals.add_separator()
         signals.add_command(label="Add to Watches", command=self.add_watch)
         signals.add_command(label="Remove Selected Watch", command=self.remove_watch)
+        signals.add_separator()
+        for radix in ("binary", "hex", "octal", "unsigned", "signed"):
+            signals.add_command(label=f"Show Selected as {radix.title()}",
+                                command=lambda r=radix: self.radix_selected(r))
         menu.add_cascade(label="Signal", menu=signals)
         scope = tk.Menu(menu, tearoff=False)
         scope.add_command(label="Show Source", command=self.focus_source)
@@ -77,6 +84,10 @@ class Debugger:
             ttk.Button(toolbar, text=label, command=command).pack(side="left", padx=2)
         self.step_size = tk.StringVar(value="1")
         ttk.Entry(toolbar, textvariable=self.step_size, width=8).pack(side="left")
+        ttk.Button(toolbar, text="Marker A", command=lambda: self.marker_from_cursor("A")).pack(side="left")
+        ttk.Button(toolbar, text="Marker B", command=lambda: self.marker_from_cursor("B")).pack(side="left")
+        self.measurement = tk.StringVar(value="A/B: unset")
+        ttk.Label(toolbar, textvariable=self.measurement).pack(side="left", padx=8)
         self.status = tk.StringVar(value="Ready")
         panes = ttk.Panedwindow(root, orient="horizontal")
         panes.pack(fill="both", expand=True)
@@ -102,7 +113,7 @@ class Debugger:
         self.objects = ttk.Treeview(data_frame, columns=("value", "width"), height=12,
                                     selectmode="extended")
         self.objects.heading("#0", text="Signal")
-        self.objects.heading("value", text="Binary value")
+        self.objects.heading("value", text="Value")
         self.objects.heading("width", text="Width")
         self.objects.column("#0", width=150)
         self.objects.column("value", width=120)
@@ -169,7 +180,7 @@ class Debugger:
         ttk.Label(status_bar, textvariable=self.active_scope).pack(side="left", padx=4)
         ttk.Label(status_bar, textvariable=self.status).pack(side="right")
         self.initialize()
-        self.log("Commands: run, step, source-step, break line|signal|time, deposit|force|release, group, session save|load, source SCRIPT, get, add, where\n")
+        self.log("Commands: run, step, source-step, break, deposit|force|release, marker A|B [time], delta, find PATH edge|rise|fall|value [VALUE] [after], radix PATH binary|hex|octal|unsigned|signed, group, session, source, get, add\n")
 
     def initialize(self):
         self.output = io.StringIO()
@@ -251,7 +262,7 @@ class Debugger:
         self.objects.delete(*self.objects.get_children())
         for signal in instance.signals.values():
             self.objects.insert("", "end", iid=signal.path, text=signal.name,
-                                values=(str(signal.value), signal.width))
+                                values=(self.display_value(signal), signal.width))
         self.source.configure(state="normal")
         self.source.delete("1.0", "end")
         location = instance.module.loc
@@ -304,7 +315,43 @@ class Debugger:
         signal = self.kernel.design.signal_by_path(path)
         if signal is not None:
             self.watch.insert("", "end", iid=path, text=signal.name,
-                              values=(str(signal.value), path.rpartition(".")[0]))
+                              values=(self.display_value(signal), path.rpartition(".")[0]))
+
+    def display_value(self, signal):
+        return format_value(str(signal.value), self.radices.get(signal.path, "binary"))
+
+    def radix_selected(self, radix):
+        for path in self.objects.selection():
+            self.set_radix(path, radix)
+
+    def set_radix(self, path, radix):
+        if self.kernel.design.signal_by_path(path) is None:
+            raise ValueError(f"unknown signal: {path}")
+        if radix not in RADICES:
+            raise ValueError(f"unsupported radix: {radix}")
+        self.radices[path] = radix
+        self.refresh()
+
+    def set_marker(self, name, tick=None):
+        if tick is None:
+            if self.cursor_time is None:
+                raise ValueError("click waveform first or provide marker time")
+            tick = round(self.cursor_time)
+        self.markers.set(name, tick, self.kernel.now)
+        if len(self.markers.points) == 2:
+            self.measurement.set(
+                f"B - A: {self.markers.delta() / self.kernel.time_unit_fs:g} "
+                f"{self.kernel.design.time_unit}")
+        else:
+            self.measurement.set(f"{name}: {tick / self.kernel.time_unit_fs:g} "
+                                 f"{self.kernel.design.time_unit}")
+        self.draw()
+
+    def marker_from_cursor(self, name):
+        try:
+            self.set_marker(name)
+        except ValueError as exc:
+            self.log(f"error: {exc}\n")
 
     def add_watch(self):
         paths = self.objects.selection() or self.hierarchy.selection()
@@ -360,10 +407,10 @@ class Debugger:
             self.output_offset = len(text)
         for name in self.objects.get_children():
             signal = self.kernel.design.signal_by_path(name)
-            self.objects.item(name, values=(str(signal.value), signal.width))
+            self.objects.item(name, values=(self.display_value(signal), signal.width))
         for name in self.watched:
             signal = self.kernel.design.signal_by_path(name)
-            self.watch.item(name, values=(str(signal.value), name.rpartition(".")[0]))
+            self.watch.item(name, values=(self.display_value(signal), name.rpartition(".")[0]))
         state = "Finished" if self.kernel.finished or self.kernel.finish_requested else (
             "Running" if self.running else "Paused")
         if self.debug_control.paused:
@@ -401,7 +448,15 @@ class Debugger:
                 else:
                     self.wave.create_rectangle(x1, y - 10, x2, y + 10, outline=color)
                     if x2 - x1 > 40:
-                        self.wave.create_text((x1 + x2) / 2, y, text=value, fill=color)
+                        self.wave.create_text((x1 + x2) / 2, y,
+                                              text=format_value(value, self.radices.get(name, "binary")),
+                                              fill=color)
+        for name, time in self.markers.points.items():
+            x = 210 + time * scale
+            self.wave.create_line(x, 28, x, 40 + 45 * len(self.selected),
+                                  fill="#55aaff" if name == "A" else "#fa77db",
+                                  dash=(4, 2), tags=f"marker_{name}")
+            self.wave.create_text(x + 3, 30, text=name, anchor="nw", fill="white")
         if self.cursor_time is not None:
             x = 210 + self.cursor_time * scale
             self.wave.create_line(x, 28, x, 40 + 45 * len(self.selected),
@@ -533,6 +588,39 @@ class Debugger:
                 self.log(f"breakpoint added: {kind} {value}\n")
             elif cmd == "where" and not args:
                 self.log(f"{self.debug_control.scope} {self.debug_control.location or self.debug_control.reason}\n")
+            elif cmd == "marker" and 1 <= len(args) <= 2:
+                tick = int(args[1]) * self.kernel.time_unit_fs if len(args) == 2 else None
+                self.set_marker(args[0], tick)
+            elif cmd == "delta" and not args:
+                self.log(f"B - A = {self.markers.delta() / self.kernel.time_unit_fs:g} "
+                         f"{self.kernel.design.time_unit}\n")
+            elif cmd == "radix" and len(args) == 2:
+                self.set_radix(args[0], args[1])
+            elif cmd == "find" and len(args) in (2, 3, 4):
+                path, kind, *rest = args
+                signal = self.kernel.design.signal_by_path(path)
+                if signal is None:
+                    raise ValueError(f"unknown signal: {path}")
+                if kind == "value":
+                    if not rest:
+                        raise ValueError("find value requires a Verilog literal")
+                    from .logic import Bits
+                    value = str(signal.normalize(Bits.parse(rest.pop(0))))
+                else:
+                    value = None
+                if len(rest) > 1:
+                    raise ValueError("find expects at most one starting time")
+                after = int(rest[0]) * self.kernel.time_unit_fs if rest else (
+                    round(self.cursor_time) if self.cursor_time is not None else -1)
+                found = find_transition(self.history[path], after, kind, value)
+                if found is None:
+                    self.log(f"no matching transition for {path}\n")
+                else:
+                    self.cursor_time = found
+                    self.focus_wave()
+                    self.draw()
+                    self.log(f"{path} {kind} at {found / self.kernel.time_unit_fs:g} "
+                             f"{self.kernel.design.time_unit}\n")
             elif cmd in ("deposit", "force") and len(args) == 2:
                 self.debug_control.set_signal(cmd, args[0], args[1])
                 self.refresh()
@@ -623,6 +711,9 @@ class WaveViewer:
         self.db = read_vcd(path)
         self.root = root
         self.zoom = 1
+        self.markers = Markers()
+        self.cursor_time = None
+        self.radices = {}
         root.title(f"sv_studio — Waveforms — {path}")
         root.geometry("1200x700")
         bar = ttk.Frame(root)
@@ -630,6 +721,22 @@ class WaveViewer:
         ttk.Label(bar, text=f"Timescale: {self.db.timescale}").pack(side="left")
         for text, factor in (("Zoom in", 2), ("Zoom out", .5), ("Fit", 0)):
             ttk.Button(bar, text=text, command=lambda f=factor: self.resize(f)).pack(side="left")
+        for name in ("A", "B"):
+            ttk.Button(bar, text=f"Marker {name}",
+                       command=lambda n=name: self.set_marker(n)).pack(side="left")
+        self.measurement = tk.StringVar(value="A/B: unset")
+        ttk.Label(bar, textvariable=self.measurement).pack(side="left", padx=5)
+        self.search_kind = tk.StringVar(value="edge")
+        ttk.Combobox(bar, textvariable=self.search_kind, values=("edge", "rise", "fall", "value"),
+                     width=7, state="readonly").pack(side="left")
+        self.search_value = ttk.Entry(bar, width=9)
+        self.search_value.pack(side="left")
+        ttk.Button(bar, text="Find next", command=self.find_next).pack(side="left")
+        self.radix = tk.StringVar(value="binary")
+        radix_box = ttk.Combobox(bar, textvariable=self.radix, values=sorted(RADICES),
+                                 width=9, state="readonly")
+        radix_box.pack(side="left")
+        radix_box.bind("<<ComboboxSelected>>", self.set_radix)
         panes = ttk.Panedwindow(root, orient="horizontal")
         panes.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(panes, selectmode="extended")
@@ -656,11 +763,51 @@ class WaveViewer:
 
     def cursor(self, event):
         x = self.canvas.canvasx(event.x)
-        self.canvas.delete("cursor")
-        time = max(0, (x - 200) / self.scale)
-        self.canvas.create_line(x, 0, x, self.height, fill="yellow", tags="cursor")
-        self.canvas.create_text(x + 5, 12, anchor="w", text=f"{time:g} ticks",
-                                fill="yellow", tags="cursor")
+        self.cursor_time = max(0, min(self.db.end, round((x - 200) / self.scale)))
+        self.draw()
+
+    def set_marker(self, name, tick=None):
+        try:
+            if tick is None:
+                if self.cursor_time is None:
+                    raise ValueError("click waveform before setting marker")
+                tick = self.cursor_time
+            self.markers.set(name, tick, self.db.end)
+            self.measurement.set(f"B - A: {self.markers.delta()} ticks"
+                                 if len(self.markers.points) == 2 else f"{name}: {tick} ticks")
+            self.draw()
+        except ValueError as exc:
+            self.measurement.set(str(exc))
+
+    def find_next(self):
+        names = self.tree.selection()
+        if not names:
+            self.measurement.set("select a signal before searching")
+            return
+        name = names[0]
+        kind = self.search_kind.get()
+        value = self.search_value.get().strip().lower() if kind == "value" else None
+        if kind == "value" and not value:
+            self.measurement.set("enter bit-pattern to search")
+            return
+        try:
+            found = find_transition(self.db.changes[name],
+                                    self.cursor_time if self.cursor_time is not None else -1,
+                                    kind, value)
+        except ValueError as exc:
+            self.measurement.set(str(exc))
+            return
+        if found is None:
+            self.measurement.set("no matching transition")
+            return
+        self.cursor_time = found
+        self.measurement.set(f"{name} {kind}: {found} ticks")
+        self.draw()
+
+    def set_radix(self, event=None):
+        for name in self.tree.selection():
+            self.radices[name] = self.radix.get()
+        self.draw()
 
     def draw(self):
         self.canvas.delete("all")
@@ -685,7 +832,19 @@ class WaveViewer:
                 else:
                     self.canvas.create_rectangle(x1, y - 10, x2, y + 10, outline=color)
                     if x2 - x1 > 40:
-                        self.canvas.create_text((x1 + x2) / 2, y, text=value, fill=color)
+                        text = (format_value(value, self.radices.get(name, "binary"))
+                                if set(value.lower()) <= set("01xz") else value)
+                        self.canvas.create_text((x1 + x2) / 2, y, text=text, fill=color)
+        for name, tick in self.markers.points.items():
+            x = 200 + tick * self.scale
+            self.canvas.create_line(x, 0, x, self.height, fill="#55aaff" if name == "A" else "#fa77db",
+                                    dash=(4, 2), tags=f"marker_{name}")
+            self.canvas.create_text(x + 3, 12, anchor="w", text=name, fill="white")
+        if self.cursor_time is not None:
+            x = 200 + self.cursor_time * self.scale
+            self.canvas.create_line(x, 0, x, self.height, fill="yellow", tags="cursor")
+            self.canvas.create_text(x + 5, 12, anchor="w", text=f"{self.cursor_time} ticks",
+                                    fill="yellow", tags="cursor")
 
 
 def launch_waveform(path):
