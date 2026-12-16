@@ -17,6 +17,31 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-16: native debugger source stepping and breakpoint subset
+
+- Added opt-in kernel `DebugController` / `DebugWait` that pauses a process
+  before a procedural source statement, retaining source file/line and
+  instance scope. Native Tk debugger has Step Source (F11), current-line
+  highlighting, and console `break line N`, `break signal PATH`,
+  `break time N`, `where`, `source-step`. Line stops are pre-execution;
+  signal and time stops occur on observed kernel callbacks. Breakpoints
+  survive debugger Restart. Batch simulation is unchanged when no debugger
+  controller is attached.
+- Three focused headless tests verify source resume and stepping, precise
+  line/instance identification, signal/time pauses and invalid targets;
+  a Tk integration test verifies console breakpoint, highlighted source
+  and Step Source. Full suite **205 tests, 5 skipped** (external C compiler
+  unavailable).
+  Audit unchanged: **61 MATCH, 4 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across
+  **66** probes; native debugger behavior is covered by tests, not CLI
+  compatibility probes. Matrix Missing -> **Partial** for source stepping
+  and breakpoints. See `docs/DEBUG_BREAKPOINTS.md`. Status check passed.
+- No source next/finish or subroutine call stack, task/assertion/conditional
+  breakpoint types, exact scheduling-region stops, VCS/DVE visual parity,
+  or installed-Windows GUI verification. Next: add execution-frame tracking
+  for functions/tasks, `next`/`finish` behavior and missing breakpoint
+  classes with native UI tests and differential reference checks.
+
 ### 2026-12-16: measured functional covergroup subset
 
 - Module-local `covergroup` declarations with a single posedge/negedge

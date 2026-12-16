@@ -164,6 +164,8 @@ class Process:
             self.wait.uninstall(self.kernel, self)
             self.wait = None
         previous = self.kernel.current_region
+        previous_process = self.kernel.current_process
+        self.kernel.current_process = self
         self.kernel.current_region = self.region
         try:
             resumed = self.generator.send(value)
@@ -176,6 +178,7 @@ class Process:
             return
         finally:
             self.kernel.current_region = previous
+            self.kernel.current_process = previous_process
         self.suspend(resumed)
 
     def trigger(self, value=None) -> None:
@@ -198,6 +201,8 @@ class Kernel:
     def __init__(self, design, options: dict | None = None, stdout=None, diag: DiagnosticBag | None = None):
         self.design = design
         self.options = dict(options or {})
+        self.debugger = None
+        self.current_process = None
         self.coverage = None
         if self.options.get("coverage_modes"):
             from .coverage import Coverage
@@ -285,6 +290,8 @@ class Kernel:
         from .timing import install_timing_checks
         install_timing_checks(self)
         build_processes(self)
+        if self.debugger is not None:
+            self.debugger.install()
         # Set up command-line VCD dumping before starting processes: an
         # `initial $dumpfile` may run during process startup and should not
         # trigger a second writer.
@@ -326,6 +333,8 @@ class Kernel:
             raise ValueError("cannot run backwards")
         self.start()
         for _ in range(budget):
+            if self.debugger is not None and self.debugger.paused:
+                return True
             if self.finished or self.finish_requested:
                 self.settle()
                 return False

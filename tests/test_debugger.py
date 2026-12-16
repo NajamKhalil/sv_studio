@@ -95,3 +95,27 @@ $end
                 self.assertFalse(app.kernel.started)
             finally:
                 app.close()
+
+    def test_native_source_breakpoint_and_step_source(self):
+        import tkinter as tk
+        from svstudio.desktop import Debugger
+        try:
+            window = tk.Tk()
+        except tk.TclError as exc:
+            self.skipTest(f"desktop display unavailable: {exc}")
+        window.withdraw()
+        with source_files({"tb.sv": SOURCE}) as root:
+            compilation = compile_sources(CompilationOptions(files=[str(root / "tb.sv")], top="tb"))
+            app = Debugger(window, compilation)
+            try:
+                app.command.insert(0, "break line 5")
+                app.execute()
+                app.run()
+                self.assertTrue(app.debug_control.paused)
+                self.assertEqual(app.debug_control.location.line, 5)
+                self.assertEqual(app.source.tag_ranges("current")[0].string, "6.0")
+                app.step_source()
+                self.assertTrue(app.debug_control.paused)
+                self.assertEqual(app.debug_control.location.line, 6)
+            finally:
+                app.close()

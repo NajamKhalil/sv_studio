@@ -41,6 +41,7 @@ class Debugger:
         simulator.add_command(label="Run", command=self.run, accelerator="F5")
         simulator.add_command(label="Pause", command=self.pause, accelerator="F6")
         simulator.add_command(label="Step Time", command=self.step, accelerator="F10")
+        simulator.add_command(label="Step Source", command=self.step_source, accelerator="F11")
         simulator.add_command(label="Restart", command=self.restart)
         menu.add_cascade(label="Simulator", menu=simulator)
         signals = tk.Menu(menu, tearoff=False)
@@ -63,10 +64,12 @@ class Debugger:
         root.bind("<F5>", lambda event: self.run())
         root.bind("<F6>", lambda event: self.pause())
         root.bind("<F10>", lambda event: self.step())
+        root.bind("<F11>", lambda event: self.step_source())
         toolbar = ttk.Frame(root, padding=4)
         toolbar.pack(fill="x")
         for label, command in (("Run", self.run), ("Pause", self.pause),
-                               ("Step time", self.step), ("Restart", self.restart)):
+                               ("Step time", self.step), ("Step source", self.step_source),
+                               ("Restart", self.restart)):
             ttk.Button(toolbar, text=label, command=command).pack(side="left", padx=2)
         self.step_size = tk.StringVar(value="1")
         ttk.Entry(toolbar, textvariable=self.step_size, width=8).pack(side="left")
@@ -127,6 +130,7 @@ class Debugger:
         self.source = tk.Text(source_frame, height=12, wrap="none", font=("Consolas", 10))
         self.source.pack(fill="both", expand=True)
         self.source.tag_configure("module", background="#fff2bd")
+        self.source.tag_configure("current", background="#bce9ff")
         self.views.add(source_frame, text="Source")
         wave_frame = ttk.Frame(self.views)
         ttk.Label(wave_frame, text="Waves — select objects and use Signal > Add to Waves").pack(
@@ -161,12 +165,20 @@ class Debugger:
         ttk.Label(status_bar, textvariable=self.active_scope).pack(side="left", padx=4)
         ttk.Label(status_bar, textvariable=self.status).pack(side="right")
         self.initialize()
-        self.log("Commands: run [time], step [time], stop, restart, time, get <signal>, add <signal>\n")
+        self.log("Commands: run [time], step [time], source-step, break line N | signal PATH | time N, where, stop, restart, time, get <signal>, add <signal>\n")
 
     def initialize(self):
         self.output = io.StringIO()
         self.output_offset = 0
         self.kernel = Kernel(self.compilation.design, self.options, stdout=self.output)
+        from .debug_control import DebugController
+        self.debug_control = DebugController(self.kernel)
+        for file, line in getattr(self, "line_breakpoints", set()):
+            self.debug_control.add_line(file, line)
+        for path in getattr(self, "signal_breakpoints", set()):
+            self.debug_control.add_signal(path)
+        for tick in getattr(self, "time_breakpoints", set()):
+            self.debug_control.add_time(tick)
         self.history = {s.path: [(0, str(s.value))] for s in self.kernel.design.all_signals}
         for signal in self.kernel.design.all_signals:
             signal.add_listener(lambda s=signal: self.record(s))
@@ -250,6 +262,10 @@ class Debugger:
                 self.source.insert("end", f"{n:5}  {line}\n", tag)
             if location:
                 self.source.see(f"{location.line + 1}.0")
+            stopped = self.debug_control.location
+            if stopped is not None and stopped.file == filename:
+                self.source.tag_add("current", f"{stopped.line + 1}.0", f"{stopped.line + 1}.end")
+                self.source.see(f"{stopped.line + 1}.0")
         self.source.configure(state="disabled")
 
     def add_wave(self, event=None):
@@ -346,6 +362,8 @@ class Debugger:
             self.watch.item(name, values=(str(signal.value), name.rpartition(".")[0]))
         state = "Finished" if self.kernel.finished or self.kernel.finish_requested else (
             "Running" if self.running else "Paused")
+        if self.debug_control.paused:
+            state = f"Breakpoint: {self.debug_control.reason}"
         self.status.set(f"{state} | {self.kernel.now / self.kernel.time_unit_fs:g} {self.kernel.design.time_unit}")
         self.draw()
 
@@ -392,6 +410,8 @@ class Debugger:
     def run(self):
         if self.running or self.kernel.finished or self.kernel.finish_requested:
             return
+        if self.debug_control.paused:
+            self.debug_control.resume()
         self.running = True
         self.pump()
 
@@ -401,6 +421,12 @@ class Debugger:
             return
         try:
             more = self.kernel.advance(self.target, budget=500)
+            if self.debug_control.paused:
+                self.running = False
+                self.target = None
+                if self.debug_control.scope and self.hierarchy.exists(self.debug_control.scope):
+                    self.hierarchy.selection_set(self.debug_control.scope)
+                    self.show_scope()
             if not more:
                 self.running = False
                 self.target = None
@@ -432,6 +458,13 @@ class Debugger:
         except ValueError as exc:
             messagebox.showerror("Step time", str(exc), parent=self.root)
 
+    def step_source(self):
+        if self.running or self.kernel.finished:
+            return
+        self.debug_control.resume(source_step=True)
+        self.running = True
+        self.pump()
+
     def restart(self):
         self.pause()
         try:
@@ -462,6 +495,26 @@ class Debugger:
                     self.run()
             elif cmd == "stop" and not args:
                 self.pause()
+            elif cmd == "source-step" and not args:
+                self.step_source()
+            elif cmd == "break" and len(args) == 2:
+                kind, value = args
+                if kind == "line":
+                    scope = self.hierarchy.selection()[0]
+                    file = self.instances[scope].module.loc.file
+                    self.debug_control.add_line(file, int(value))
+                    self.line_breakpoints = set(self.debug_control.lines)
+                elif kind == "signal":
+                    self.debug_control.add_signal(value)
+                    self.signal_breakpoints = set(self.debug_control.signals)
+                elif kind == "time":
+                    self.debug_control.add_time(int(value))
+                    self.time_breakpoints = set(self.debug_control.times)
+                else:
+                    raise ValueError("break expects line, signal or time")
+                self.log(f"breakpoint added: {kind} {value}\n")
+            elif cmd == "where" and not args:
+                self.log(f"{self.debug_control.scope} {self.debug_control.location or self.debug_control.reason}\n")
             elif cmd == "restart" and not args:
                 self.restart()
             elif cmd == "time" and not args:

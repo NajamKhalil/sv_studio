@@ -283,8 +283,8 @@ Status meanings:
 | Docking, multiple linked views and persistent preferences | Missing | Fixed pane layout; no state persistence |
 | Interactive simulation control | Partial | Run/pause/time-step/restart; A07 robustness issue |
 | Absolute/relative time controls with units | Partial | Integer design-unit stepping only |
-| Source-level step/next/finish/call-stack navigation | Missing | No execution source-location tracker or stack UI |
-| Line/signal/time/task/assertion/conditional breakpoints | Missing | No breakpoint model |
+| Source-level step/next/finish/call-stack navigation | Partial | Native Tk debugger Step Source/F11 pauses before the next procedural AST statement and highlights its line; next/finish and call stack missing. See `docs/DEBUG_BREAKPOINTS.md`. |
+| Line/signal/time/task/assertion/conditional breakpoints | Partial | Native debugger line, signal-change and time breakpoints pause/resume the kernel; task/assertion/conditional breakpoints missing. See `docs/DEBUG_BREAKPOINTS.md`. |
 | Hierarchy browser and signal/object list | Partial | Basic instance tree and binary values; no full object model |
 | Source view with active line, search and annotations | Partial | Lists all loaded files; no execution highlighting/cross-navigation |
 | Interactive expression evaluation/watch lists | Missing/partial | `get` resolves a signal path only |

@@ -478,13 +478,13 @@
         },
         {
           "name": "Source-level step/next/finish/call stack",
-          "status": "missing",
-          "note": "No execution location tracker."
+          "status": "partial",
+          "note": "Opt-in native debugger tracks pending procedural statement source location and instance scope; Step Source/F11 pauses before next AST statement and highlights line. No source next/finish, subroutine call stack, or IEEE region precision. See docs/DEBUG_BREAKPOINTS.md."
         },
         {
           "name": "Line/signal/time/task/assertion breakpoints",
-          "status": "missing",
-          "note": "No breakpoint model."
+          "status": "partial",
+          "note": "Native debugger supports pre-statement file/line, signal-change and time-tick pause/resume breakpoints with headless regressions. Task/assertion/conditional breakpoints, persistence and VCS/DVE parity remain missing. See docs/DEBUG_BREAKPOINTS.md."
         },
         {
           "name": "Hierarchy browser and object list",

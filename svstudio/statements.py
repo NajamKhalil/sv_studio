@@ -28,6 +28,10 @@ def execute_stmt(
     if kernel is not None:
         if kernel.finish_requested and not kernel.finalizing:
             return
+        if kernel.debugger is not None:
+            wait = kernel.debugger.before_statement(stmt, scope)
+            if wait is not None:
+                yield wait
         if kernel.coverage is not None:
             kernel.coverage.hit(stmt)
         kernel.statement_steps += 1
