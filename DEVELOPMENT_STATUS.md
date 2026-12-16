@@ -17,6 +17,28 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-16: measured functional covergroup subset
+
+- Module-local `covergroup` declarations with a single posedge/negedge
+  sampling event or explicit `handle.sample()` now work for declared
+  integral-signal coverpoints with explicitly named constant-value bins
+  and two-coverpoint crosses. `cg c = new;` creates a handle. Counts,
+  including zero-hit cross bins, are written to a separate
+  `functional_coverage.svstudio.json` at the end of a batch run.
+  `vcs`/`simv` re-elaboration and direct run are tested; unsupported
+  bins/cross syntax is source-located and rejected.
+- Three focused tests pass. Full suite **201 tests, 5 skipped** (external
+  C compiler unavailable). Source audit **61 MATCH, 4 REJECTED,
+  1 UNVERIFIED_ACCEPTANCE** across **66** probes; `covergroup` verifies
+  real JSON cross-bin counts. Matrix Missing -> **Partial**. See
+  `docs/FUNCTIONAL_COVERAGE.md`. Status freshness check passed.
+- This is not IEEE/VCS functional coverage parity: no automatic/range/
+  transition/ignore bins, coverage options/get_coverage, sampling regions,
+  VCS VDB or merge with code coverage; no installed Windows audit. Next:
+  implement correctly sampled bin kinds and per-instance coverage options,
+  integrate functional DB merge/reporting, verify against a selected VCS
+  release, and run standalone installer smoke test.
+
 ### 2026-12-16: executable line/toggle coverage and JSON merge subset
 
 - Source-kernel `-cm line+tgl` (also individual `line`/`tgl`) now counts

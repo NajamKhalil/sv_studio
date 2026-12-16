@@ -258,6 +258,7 @@ class Parser:
     def parse_module(self, kind: str = "module") -> A.ModuleDef:
         start = self.expect(kind)
         self.typedef_names = set()
+        self.covergroup_names: set[str] = set()
         name = self.expect_ident().text
         params: list[A.ParamDecl] = []
         ports: list[A.Port] = []
@@ -376,6 +377,12 @@ class Parser:
             if self.peek(1).kind == "string":
                 return [self.parse_dpi_import()]
             return self.parse_imports()
+        if token.text == "covergroup":
+            group = self.parse_covergroup()
+            self.covergroup_names.add(group.name)
+            return [group]
+        if token.text in self.covergroup_names:
+            return [self.parse_covergroup_handle()]
         if token.text in ("export",):
             raise ParseError("DPI export declarations are unsupported", token)
         if token.text == "context":
@@ -419,6 +426,88 @@ class Parser:
         if token.kind in ("ident", "keyword") and not token.text.startswith("$"):
             return [self.parse_instance()]
         raise ParseError(f"unsupported module item {token.text!r}", token)
+
+    def parse_covergroup(self) -> A.CovergroupDecl:
+        start = self.expect("covergroup")
+        name = self.expect_ident().text
+        clock = None
+        if self.at("@"):
+            events = self.parse_event_control().events
+            if len(events) != 1 or events[0][0] not in ("posedge", "negedge"):
+                raise ParseError("covergroup supports one posedge/negedge clock", start)
+            clock = events[0]
+        self.expect(";")
+        points: list[A.CoverPoint] = []
+        crosses: list[A.CoverCross] = []
+        while not self.at("endgroup") and self.peek().kind != "eof":
+            label = None
+            if self.peek(1).text == ":":
+                label = self.expect_ident().text
+                self.expect(":")
+            if self.at("coverpoint"):
+                token = self.advance()
+                signal = self.expect_ident().text
+                point = A.CoverPoint(name=label or signal, signal=signal, loc=token.loc)
+                if self.accept("{"):
+                    while not self.at("}") and self.peek().kind != "eof":
+                        bin_start = self.expect("bins")
+                        bin_name = self.expect_ident().text
+                        self.expect("=")
+                        self.expect("{")
+                        values = []
+                        while not self.at("}") and self.peek().kind != "eof":
+                            number = self.advance()
+                            if number.kind != "number" or number.value.to_uint() is None:
+                                raise ParseError("covergroup bins require known integral constants", number)
+                            values.append(number.value.to_uint())
+                            if not self.accept(","):
+                                break
+                        self.expect("}")
+                        self.expect(";")
+                        if not values or bin_name in {item.name for item in point.bins}:
+                            raise ParseError("empty or duplicate covergroup bin", bin_start)
+                        point.bins.append(A.CoverBin(name=bin_name, values=values, loc=bin_start.loc))
+                    self.expect("}")
+                else:
+                    raise ParseError("coverpoint requires explicit bins", token)
+                self.accept(";")
+                if point.name in {item.name for item in points}:
+                    raise ParseError("duplicate coverpoint name", token)
+                points.append(point)
+            elif self.at("cross"):
+                token = self.advance()
+                members = [self.expect_ident().text]
+                self.expect(",")
+                members.append(self.expect_ident().text)
+                if self.at(",") or self.at("{"):
+                    raise ParseError("only a two-coverpoint cross without options is supported", self.peek())
+                self.expect(";")
+                crosses.append(A.CoverCross(name=label or "_X_".join(members),
+                                            points=members, loc=token.loc))
+            else:
+                raise ParseError("unsupported covergroup item", self.peek())
+        self.expect("endgroup")
+        if self.accept(":"):
+            self.expect(name)
+        self.accept(";")
+        known = {point.name for point in points}
+        for cross in crosses:
+            if any(member not in known for member in cross.points):
+                raise ParseError("cross references an unknown coverpoint", start)
+        if not points:
+            raise ParseError("covergroup requires explicit coverpoints", start)
+        return A.CovergroupDecl(name=name, clock=clock, points=points,
+                                crosses=crosses, loc=start.loc)
+
+    def parse_covergroup_handle(self) -> A.CovergroupHandle:
+        start = self.advance()
+        name = self.expect_ident().text
+        self.expect("=")
+        self.expect("new")
+        if self.accept("("):
+            self.expect(")")
+        self.expect(";")
+        return A.CovergroupHandle(type_name=start.text, name=name, loc=start.loc)
 
     def parse_dpi_import(self) -> A.DPIImport:
         start = self.expect("import")

@@ -439,6 +439,12 @@ def simulate(cfg: CliConfig, stream: TextIO) -> int:
         stream.write(f"error: {exc}\n")
         return 1
     code = kernel.run()
+    if kernel.functional_coverage.groups:
+        try:
+            kernel.functional_coverage.write("functional_coverage.svstudio.json")
+        except OSError as exc:
+            stream.write(f"error: cannot write functional coverage database: {exc}\n")
+            return 1
     if kernel.coverage is not None:
         filename = cfg.coverage_db or "coverage.svstudio.json"
         try:
@@ -500,6 +506,9 @@ def run_with_gui(cfg: CliConfig, stream: TextIO) -> int:
         compilation = compile_design(cfg, stream)
         if compilation is None:
             return 1
+        if any(instance.covergroups for instance in compilation.design.instances):
+            stream.write("error: interactive functional coverage database writing is not implemented\n")
+            return 2
         report_diagnostics(compilation.diag, stream)
         from .desktop import launch
         return launch(compilation, {**kernel_options(cfg), "assert_exit": cfg.assert_exit})

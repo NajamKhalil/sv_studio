@@ -328,8 +328,8 @@
         },
         {
           "name": "Functional coverage (covergroups/bins/crosses)",
-          "status": "missing",
-          "note": "Rejected by audit probe."
+          "status": "partial",
+          "note": "Module-local covergroups with clocked or explicit sample(), integral-signal coverpoints, explicit constant bins and two-point crosses produce measured JSON counts. No ranges/automatic/transition/ignore bins, coverage options, VCS VDB, merge or IEEE sampling-region parity. See docs/FUNCTIONAL_COVERAGE.md."
         },
         {
           "name": "Coverage merge / URG / planning / closure",

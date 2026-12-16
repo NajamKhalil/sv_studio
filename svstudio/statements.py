@@ -463,6 +463,18 @@ def build_processes(kernel: "Kernel") -> None:
                                region=region)
         for item in instance.assertions:
             kernel.add_process(f"{instance.path}.{item.kind}", make_assertion_generator(item, scope, kernel))
+        for handle, group in instance.covergroups.items():
+            if group.clock is None:
+                continue
+            kind, expr = group.clock
+            signal = instance.signals[expr.name]
+
+            def sampler(target=instance, name=handle, edge=kind, clock=signal):
+                while True:
+                    yield EventWait([(edge, clock)])
+                    kernel.functional_coverage.sample(target, name)
+
+            kernel.add_process(f"{instance.path}.{handle}.covergroup", sampler())
 
 
 def make_continuous_generator(item: A.ContinuousAssign, scope: Scope, kernel: "Kernel"):

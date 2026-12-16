@@ -326,6 +326,15 @@ class Evaluator:
 
     def eval_call(self, expr: A.Call) -> Bits:
         name = expr.name
+        if name.endswith(".sample") and self.scope.instance is not None:
+            handle = name.rsplit(".", 1)[0]
+            if handle in self.scope.instance.covergroups:
+                if expr.args:
+                    raise ValueError(f"{expr.loc}: covergroup sample() takes no arguments")
+                if self.kernel is None:
+                    raise ValueError(f"{expr.loc}: covergroup sample() requires a simulation kernel")
+                self.kernel.functional_coverage.sample(self.scope.instance, handle)
+                return Bits.from_int(0, 32)
         if name in ("$past", "$rose", "$fell", "$stable", "$changed", "$sampled"):
             raise ValueError(f"{expr.loc}: {name} is supported only in a clocked concurrent property")
         if "." in name:

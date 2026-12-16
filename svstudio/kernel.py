@@ -202,6 +202,8 @@ class Kernel:
         if self.options.get("coverage_modes"):
             from .coverage import Coverage
             self.coverage = Coverage(design, set(self.options["coverage_modes"]))
+        from .coverage import FunctionalCoverage
+        self.functional_coverage = FunctionalCoverage(design)
         from .dpi import DPIHost
         self.dpi = DPIHost(self.options.get("dpi_libraries", []))
         self.diag = diag if diag is not None else DiagnosticBag()

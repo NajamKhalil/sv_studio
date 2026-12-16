@@ -402,6 +402,39 @@ class DPIImport(ModuleItem):
 
 
 @dataclass
+class CoverBin(Node):
+    name: str = ""
+    values: list[int] = field(default_factory=list)
+
+
+@dataclass
+class CoverPoint(Node):
+    name: str = ""
+    signal: str = ""
+    bins: list[CoverBin] = field(default_factory=list)
+
+
+@dataclass
+class CoverCross(Node):
+    name: str = ""
+    points: list[str] = field(default_factory=list)
+
+
+@dataclass
+class CovergroupDecl(ModuleItem):
+    name: str = ""
+    clock: tuple[str, Expr] | None = None
+    points: list[CoverPoint] = field(default_factory=list)
+    crosses: list[CoverCross] = field(default_factory=list)
+
+
+@dataclass
+class CovergroupHandle(ModuleItem):
+    type_name: str = ""
+    name: str = ""
+
+
+@dataclass
 class GenerateDecl(ModuleItem):
     items: list[ModuleItem] = field(default_factory=list)
     else_items: list[ModuleItem] = field(default_factory=list)

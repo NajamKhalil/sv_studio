@@ -41,6 +41,7 @@ class Instance:
     continuous_assigns: list[A.ContinuousAssign] = field(default_factory=list)
     assertions: list[A.AssertionStmt] = field(default_factory=list)
     timing_checks: list[A.TimingCheck] = field(default_factory=list)
+    covergroups: dict[str, A.CovergroupDecl] = field(default_factory=dict)
 
     typedefs: dict[str, A.TypeSpec] = field(default_factory=dict)
     enum_values: dict[str, Bits] = field(default_factory=dict)
@@ -682,6 +683,7 @@ class Elaborator:
         instance.memories[name] = mem
 
     def collect_items(self, instance: Instance, items: list[A.ModuleItem]) -> None:
+        groups = {item.name: item for item in items if isinstance(item, A.CovergroupDecl)}
         for item in items:
             if isinstance(item, A.ProceduralBlock):
                 instance.procedural_blocks.append(item)
@@ -706,6 +708,19 @@ class Elaborator:
                     self.diag.error("timing check limit must be a known nonnegative constant", item.loc)
                     continue
                 instance.timing_checks.append(item)
+            elif isinstance(item, A.CovergroupHandle):
+                group = groups.get(item.type_name)
+                if group is None or item.name in instance.covergroups:
+                    self.diag.error(f"unknown covergroup type or duplicate handle {item.name!r}", item.loc)
+                else:
+                    for point in group.points:
+                        if point.signal not in instance.signals:
+                            self.diag.error(f"unknown coverpoint signal {point.signal!r}", point.loc)
+                    if group.clock is not None:
+                        clock_expr = group.clock[1]
+                        if not isinstance(clock_expr, A.Identifier) or clock_expr.name not in instance.signals:
+                            self.diag.error("covergroup clock requires a declared signal", group.loc)
+                    instance.covergroups[item.name] = group
             elif isinstance(item, A.FunctionDecl):
                 if item.name in instance.dpi_imports:
                     self.diag.error(f"function {item.name!r} conflicts with DPI import", item.loc)

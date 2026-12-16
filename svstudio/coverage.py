@@ -83,3 +83,46 @@ def merge_databases(paths: list[str], output: str) -> None:
     target = Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(combined, indent=2) + "\n", encoding="utf-8")
+
+
+class FunctionalCoverage:
+    """Per-instance coverpoint/bin and two-point cross hit counters."""
+
+    def __init__(self, design):
+        self.groups: dict[str, dict] = {}
+        for instance in design.instances:
+            for handle, group in instance.covergroups.items():
+                self.groups[f"{instance.path}.{handle}"] = {
+                    "points": {point.name: {bin_.name: 0 for bin_ in point.bins}
+                               for point in group.points},
+                    "crosses": {cross.name: {
+                        f"{left.name},{right.name}": 0
+                        for left in next(p for p in group.points if p.name == cross.points[0]).bins
+                        for right in next(p for p in group.points if p.name == cross.points[1]).bins}
+                        for cross in group.crosses},
+                }
+
+    def sample(self, instance, handle: str) -> None:
+        group = instance.covergroups[handle]
+        counts = self.groups[f"{instance.path}.{handle}"]
+        matched = {}
+        for point in group.points:
+            value = instance.signals[point.signal].value.to_uint()
+            selected = []
+            if value is not None:
+                for bin_ in point.bins:
+                    if value in bin_.values:
+                        counts["points"][point.name][bin_.name] += 1
+                        selected.append(bin_.name)
+            matched[point.name] = selected
+        for cross in group.crosses:
+            for left in matched[cross.points[0]]:
+                for right in matched[cross.points[1]]:
+                    counts["crosses"][cross.name][f"{left},{right}"] += 1
+
+    def write(self, filename: str) -> None:
+        path = Path(filename)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"format": "svstudio-functional-coverage-v1",
+                                    "groups": self.groups}, indent=2) + "\n",
+                        encoding="utf-8")

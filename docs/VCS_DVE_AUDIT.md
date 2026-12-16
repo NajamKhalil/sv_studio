@@ -262,7 +262,7 @@ Status meanings:
 | Concurrent SVA/sequences/properties | Partial/broken | Minimal operators only; A11 |
 | Sampled value functions, assertion attempts, vacuity controls | Missing/partial | No proper sampling history/attempt model; `-assert` ignored |
 | Code coverage: line/branch/condition/toggle/FSM | Partial | `coverage_cli` now verifies real procedural line and signal toggle counts in a JSON database; branch/condition/FSM and VCS VDB remain missing. See `docs/COVERAGE.md`. |
-| Functional coverage: covergroups/bins/crosses | Missing | `covergroup` |
+| Functional coverage: covergroups/bins/crosses | Partial | `covergroup` probe now checks explicit-bin and two-point cross hit counts in source-kernel JSON. Automatic/transition/ignore bins and VCS VDB remain missing. See `docs/FUNCTIONAL_COVERAGE.md`. |
 | Coverage merge/exclusions/URG/planning/closure | Partial | `svstudio coverage-merge` sums compatible JSON line/toggle runs; exclusions, VCS VDB/URG, planning and closure remain missing. See `docs/COVERAGE.md`. |
 | PSL/OVL/OpenVera compatibility | Missing/unverified | No dedicated engines; `-ntb` ignored |
 | Xprop and race-elimination modes | Missing | `xprop_cli`; ordinary four-state storage is not Xprop |

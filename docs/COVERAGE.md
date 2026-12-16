@@ -27,4 +27,6 @@ hierarchy-based aggregation, source-revision fingerprint, or 4-state/X/Z
 toggle bins. The merger cannot prove unchanged source contents if line and
 signal inventories happen to match. No URG HTML/reporting, test planning
 or closure workflow, VCS coverage database interoperability, or installed
-Windows audit. Functional covergroups/crosses remain missing.
+Windows audit. Functional covergroups/crosses have a separate, narrow JSON
+runtime and are not included in this code-coverage DB or merger; see
+`docs/FUNCTIONAL_COVERAGE.md`.
