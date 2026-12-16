@@ -298,9 +298,9 @@ Status meanings:
 | X/Z rendering fidelity and delta/glitch views | Broken/partial | Scalar Z drawn as low; same-timestamp history collapsed; no glitch view |
 | Bus expansion/virtual signals/expressions | Partial | Live native debugger has basic bus expansion, explicit bit slices and named virtual boolean/compare expressions over recorded history; no DVE expression language, no VCD-viewer expressions, no transactions/analog. See `docs/WAVE_CONTROLS.md`. |
 | Waveform grouping/reordering/save lists | Partial | Named signal groups and wave selections persist in native JSON; reordering and DVE interchange missing |
-| Waveform comparisons and difference reports | Missing | No compare engine/UI |
-| VPD native read/write/live database tracking | Missing | A10 |
-| FSDB/FST database interoperability | Missing | Explicitly rejected; no readers/writers |
+| Waveform comparisons and difference reports | Partial | Native VCD-only compare engine reports sampled value/width/missing-signal differences (`svstudio wave-compare`, VCD viewer Compare...). Not VCS VPD compare, no FSDB/FST/analog/transaction compare, no tolerance/rename mapping/diff overlay. See `docs/WAVE_COMPARE.md`. |
+| VPD native read/write/live database tracking | Missing | A10. `-vpd` is only a limited alias/path in some flows; no native VPD reader/writer/live database tracking. |
+| FSDB/FST database interoperability | Missing | Explicitly rejected; no readers/writers/conversion interop. |
 | Full VCD read/write and hierarchy round trip | Partial/broken | Reader has scope/alias basics; A14; tokenized full-file load |
 | Scalable trace loading/indexing/streaming | Missing/unverified | Loads complete file and draws all selected segments |
 | List/value history window | Missing | No equivalent list view |

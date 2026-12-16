@@ -932,6 +932,7 @@ class WaveViewer:
                                  width=9, state="readonly")
         radix_box.pack(side="left")
         radix_box.bind("<<ComboboxSelected>>", self.set_radix)
+        ttk.Button(bar, text="Compare…", command=self.compare_vcd).pack(side="left", padx=4)
         panes = ttk.Panedwindow(root, orient="horizontal")
         panes.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(panes, selectmode="extended")
@@ -1003,6 +1004,34 @@ class WaveViewer:
         for name in self.tree.selection():
             self.radices[name] = self.radix.get()
         self.draw()
+
+    def compare_vcd(self):
+        from tkinter import filedialog, messagebox
+        from .waveform import compare_wave_databases, format_compare_report, read_vcd
+        path = filedialog.askopenfilename(parent=self.root, title="Select VCD to compare against",
+                                          filetypes=[("VCD waveform", "*.vcd"), ("All files", "*.*")])
+        if not path:
+            return
+        names = list(self.tree.selection()) or None
+        try:
+            report = compare_wave_databases(self.db, read_vcd(path), signals=names)
+        except Exception as exc:
+            messagebox.showerror("Waveform compare", str(exc), parent=self.root)
+            return
+        text = format_compare_report(report)
+        win = tk.Toplevel(self.root)
+        win.title("Waveform compare report")
+        win.geometry("900x500")
+        box = tk.Text(win, wrap="none", font=("Consolas", 10))
+        y = ttk.Scrollbar(win, orient="vertical", command=box.yview)
+        x = ttk.Scrollbar(win, orient="horizontal", command=box.xview)
+        box.configure(yscrollcommand=y.set, xscrollcommand=x.set)
+        y.pack(side="right", fill="y")
+        x.pack(side="bottom", fill="x")
+        box.pack(fill="both", expand=True)
+        box.insert("1.0", text)
+        box.configure(state="disabled")
+        self.measurement.set(f"compare: {'MATCH' if report.ok else len(report.differences)} diff(s)")
 
     def draw(self):
         self.canvas.delete("all")

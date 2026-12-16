@@ -17,6 +17,25 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-16: native VCD waveform comparison subset
+
+- Added a native VCD-only comparison engine (`svstudio/waveform.py`): compares
+  sampled values at change timestamps, detects width and missing-signal
+  mismatches, and produces a deterministic text report. Available through
+  `svstudio wave-compare <ref.vcd> <actual.vcd>` (exit `0` on match, `1` on
+  differences; optional `--signal`, `--start`, `--end`, `--report`) and the
+  VCD viewer **Compare…** action. See `docs/WAVE_COMPARE.md`.
+- Focused regressions cover detected differences, matching traces, missing
+  signals and CLI exit codes. Matrix/audit mark waveform comparison **Partial**.
+  This is not VCS VPD waveform compare: no FSDB/FST/analog/transaction compare,
+  no timing tolerance, rename mapping, glitch equivalence or diff overlay.
+- VPD native read/write/live tracking and FSDB/FST interoperability remain
+  **Missing** and explicitly rejected; VPD paths are still only limited legacy
+  aliases where accepted, not supported databases.
+- Next after verification: run the full suite and `python scripts/update_status.py`,
+  commit/push, then continue with either selected DVE reference comparison or
+  installed Windows build audit.
+
 ### 2026-12-16: native live waveform bus/virtual expression subset
 
 - Native live debugger now supports basic bus inspection and virtual waveform

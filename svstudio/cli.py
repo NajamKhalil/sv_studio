@@ -40,6 +40,8 @@ Usage:
   svstudio examples <directory>         Copy examples into a new project
   svstudio dashboard                    Open the live VCS/DVE feature dashboard
   svstudio coverage-merge <out> <db> <db>...  Merge compatible svstudio coverage JSON
+  svstudio wave-compare <ref.vcd> <actual.vcd> [--signal n] [--start n] [--end n] [--report file]
+                                       Compare two VCD traces and print a difference report
   svstudio doctor [--desktop]           Check the installed runtime and resources
   vcs [VCS-style options] <file>...      Compile to a VCS-style simv executable
   ./simv [runtime options]               Run a previously compiled snapshot
@@ -797,13 +799,12 @@ def dve_main(argv: Iterable[str] | None = None) -> int:
         return 0
     candidate = cfg.vcd or (cfg.files[-1] if cfg.files else None)
     path = Path(candidate) if candidate else None
-    if path is not None and not path.is_file():
-        if not path.is_file():
-            sys.stderr.write(f"dve: waveform not found: {candidate}\n")
-            return 2
     if path is None:
         from .desktop import launch_home
         return launch_home()
+    if not path.is_file():
+        sys.stderr.write(f"dve: waveform not found: {candidate}\n")
+        return 2
 
     if path.suffix.lower() != ".vcd":
         sys.stderr.write("dve: native database support currently requires VCD; VPD/FSDB/FST readers are not implemented\n")
@@ -830,6 +831,43 @@ def main(argv: Iterable[str] | None = None) -> int:
             sys.stderr.write(f"coverage-merge: {exc}\n")
             return 1
         return 0
+    if command == "wave-compare":
+        from .waveform import compare_wave_databases, format_compare_report, read_vcd
+        if len(args) < 3:
+            sys.stderr.write("usage: svstudio wave-compare <ref.vcd> <actual.vcd> [--signal name] [--start n] [--end n] [--report file]\n")
+            return 2
+        ref_path, actual_path = args[1], args[2]
+        signals: list[str] = []
+        start = 0
+        end = None
+        report_path = None
+        index = 3
+        while index < len(args):
+            token = args[index]
+            if token == "--signal" and index + 1 < len(args):
+                signals.append(args[index + 1])
+                index += 2
+            elif token == "--start" and index + 1 < len(args):
+                start = int(args[index + 1]); index += 2
+            elif token == "--end" and index + 1 < len(args):
+                end = int(args[index + 1]); index += 2
+            elif token == "--report" and index + 1 < len(args):
+                report_path = args[index + 1]; index += 2
+            else:
+                sys.stderr.write(f"wave-compare: unknown or incomplete argument: {token}\n")
+                return 2
+        try:
+            report = compare_wave_databases(read_vcd(ref_path), read_vcd(actual_path),
+                                            signals=signals or None, start=start, end=end,
+                                            ref_path=ref_path, actual_path=actual_path)
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"wave-compare: {exc}\n")
+            return 1
+        text = format_compare_report(report)
+        if report_path:
+            Path(report_path).write_text(text, encoding="utf-8")
+        sys.stdout.write(text)
+        return 0 if report.ok else 1
     if command == "doctor":
         from .product import doctor
         return doctor(args[1:])

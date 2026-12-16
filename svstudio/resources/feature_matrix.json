@@ -553,18 +553,18 @@
         },
         {
           "name": "Waveform comparison / difference reports",
-          "status": "missing",
-          "note": "No compare engine."
+          "status": "partial",
+          "note": "Native VCD-only compare engine reports value/width/missing-signal differences by sampled time (`svstudio wave-compare`, VCD viewer Compare...). Not VCS VPD compare, no FSDB/FST/transaction/analog compare, no timing tolerance, rename mapping or diff overlay. See docs/WAVE_COMPARE.md."
         },
         {
           "name": "VPD native read/write / live tracking",
           "status": "missing",
-          "note": "Not implemented."
+          "note": "Not implemented. VPD paths are accepted only as legacy aliases in limited flows but native VPD read/write/live database tracking is not supported; native waveform flow is VCD."
         },
         {
           "name": "FSDB / FST interoperability",
           "status": "missing",
-          "note": "Explicitly rejected."
+          "note": "Explicitly rejected/not implemented. CLI/DVE reject FSDB/FST paths; no reader/writer/conversion interop."
         },
         {
           "name": "Full VCD hierarchy round trip",

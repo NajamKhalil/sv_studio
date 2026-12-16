@@ -1,4 +1,4 @@
-"""VCD database reader for the native waveform window."""
+"""VCD database reader and native waveform comparison utilities."""
 
 from __future__ import annotations
 
@@ -50,3 +50,122 @@ def read_vcd(path: str | Path) -> WaveDatabase:
             for name in aliases.get(ident, []):
                 db.changes[name].append((time, value))
     return db
+
+
+@dataclass(frozen=True)
+class WaveDiff:
+    time: int
+    signal: str
+    ref: str | None
+    actual: str | None
+
+
+@dataclass
+class WaveCompareReport:
+    ref_path: str
+    actual_path: str
+    compared: list[str] = field(default_factory=list)
+    missing_in_ref: list[str] = field(default_factory=list)
+    missing_in_actual: list[str] = field(default_factory=list)
+    width_mismatches: dict[str, tuple[int, int]] = field(default_factory=dict)
+    differences: list[WaveDiff] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not (self.missing_in_ref or self.missing_in_actual or self.width_mismatches or self.differences)
+
+
+def value_at(changes: list[tuple[int, str]], time: int) -> str | None:
+    """Return the last recorded value at or before *time*."""
+    value = None
+    for tick, current in changes:
+        if tick > time:
+            break
+        value = current
+    return value
+
+
+def _normalize(value: str | None, width: int | None = None) -> str | None:
+    if value is None:
+        return None
+    value = value.lower()
+    if width is not None and len(value) < width:
+        fill = value[0] if value and value[0] in "xz" else "0"
+        value = fill * (width - len(value)) + value
+    return value
+
+
+def compare_wave_databases(ref: WaveDatabase, actual: WaveDatabase, *,
+                           signals: list[str] | None = None,
+                           start: int = 0, end: int | None = None,
+                           ref_path: str = "<ref>", actual_path: str = "<actual>",
+                           limit: int | None = None) -> WaveCompareReport:
+    """Compare two VCD databases by sampled value at each recorded change.
+
+    This is a native, deterministic subset: it compares selected/common signal
+    names at all change timestamps in the compared window. It is not VCS VPD
+    compare, does not understand analog/transaction semantics, and does not
+    perform timing-tolerance or glitch-aware equivalence.
+    """
+    if start < 0:
+        raise ValueError("compare start must be non-negative")
+    stop = max(ref.end, actual.end) if end is None else end
+    if stop < start:
+        raise ValueError("compare end must be >= start")
+    names = signals if signals is not None else sorted(set(ref.changes) & set(actual.changes))
+    report = WaveCompareReport(ref_path=ref_path, actual_path=actual_path)
+    seen = set()
+    for name in names:
+        if name in seen:
+            continue
+        seen.add(name)
+        in_ref = name in ref.changes
+        in_actual = name in actual.changes
+        if not in_ref or not in_actual:
+            if not in_ref:
+                report.missing_in_ref.append(name)
+            if not in_actual:
+                report.missing_in_actual.append(name)
+            continue
+        rw = ref.widths.get(name)
+        aw = actual.widths.get(name)
+        if rw != aw:
+            report.width_mismatches[name] = (rw or 0, aw or 0)
+            continue
+        report.compared.append(name)
+        times = sorted({t for t, _ in ref.changes[name] if start <= t <= stop} |
+                       {t for t, _ in actual.changes[name] if start <= t <= stop})
+        # Also sample the window start so steady-state mismatches are visible.
+        if start not in times and (value_at(ref.changes[name], start) is not None or
+                                   value_at(actual.changes[name], start) is not None):
+            times.insert(0, start)
+        for tick in times:
+            rv = _normalize(value_at(ref.changes[name], tick), rw)
+            av = _normalize(value_at(actual.changes[name], tick), aw)
+            if rv != av:
+                report.differences.append(WaveDiff(tick, name, rv, av))
+                if limit is not None and len(report.differences) >= limit:
+                    return report
+    return report
+
+
+def format_compare_report(report: WaveCompareReport, *, limit: int = 200) -> str:
+    lines = [
+        f"Waveform compare: {'MATCH' if report.ok else 'DIFFERENT'}",
+        f"  ref:    {report.ref_path}",
+        f"  actual: {report.actual_path}",
+        f"  compared signals: {len(report.compared)}",
+        f"  differences: {len(report.differences)}",
+    ]
+    if report.missing_in_ref:
+        lines.append(f"  missing in ref ({len(report.missing_in_ref)}): {', '.join(report.missing_in_ref[:10])}")
+    if report.missing_in_actual:
+        lines.append(f"  missing in actual ({len(report.missing_in_actual)}): {', '.join(report.missing_in_actual[:10])}")
+    if report.width_mismatches:
+        items = [f"{n}({a}!={b})" for n, (a, b) in list(report.width_mismatches.items())[:10]]
+        lines.append(f"  width mismatches ({len(report.width_mismatches)}): {', '.join(items)}")
+    for diff in report.differences[:limit]:
+        lines.append(f"  @{diff.time} {diff.signal}: ref={diff.ref} actual={diff.actual}")
+    if len(report.differences) > limit:
+        lines.append(f"  ... {len(report.differences) - limit} more difference(s)")
+    return "\n".join(lines) + "\n"
