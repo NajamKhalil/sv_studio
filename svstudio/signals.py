@@ -112,6 +112,8 @@ class Signal:
     def notify(self) -> None:
         if self.kernel is not None:
             self.last_change_fs = self.kernel.now
+            if self.kernel.coverage is not None:
+                self.kernel.coverage.change(self, self.previous_value, self.value)
         for callback in list(self.listeners):
             if self.kernel is not None:
                 self.kernel.schedule_active(callback)

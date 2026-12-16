@@ -323,8 +323,8 @@
         },
         {
           "name": "Code coverage (line/cond/branch/toggle/FSM)",
-          "status": "missing",
-          "note": "-cm rejected; no instrumentation/DB."
+          "status": "partial",
+          "note": "Source kernel instruments procedural statement lines and 0->1/1->0 signal toggles via -cm line+tgl and writes svstudio JSON DB. cond/branch/FSM, VCS VDB, native backend and interactive debugger coverage remain unsupported. See docs/COVERAGE.md."
         },
         {
           "name": "Functional coverage (covergroups/bins/crosses)",
@@ -333,8 +333,8 @@
         },
         {
           "name": "Coverage merge / URG / planning / closure",
-          "status": "missing",
-          "note": "No coverage DB or utilities."
+          "status": "partial",
+          "note": "svstudio coverage-merge sums compatible svstudio JSON line/toggle databases, rejecting mismatched inventories. No VCS VDB/URG, source fingerprint, exclusion, planning or closure support. See docs/COVERAGE.md."
         },
         {
           "name": "Xprop / race elimination modes",

@@ -261,9 +261,9 @@ Status meanings:
 | Immediate assertions | Partial/broken | Simple expressions exist; action-block syntax probes rejected |
 | Concurrent SVA/sequences/properties | Partial/broken | Minimal operators only; A11 |
 | Sampled value functions, assertion attempts, vacuity controls | Missing/partial | No proper sampling history/attempt model; `-assert` ignored |
-| Code coverage: line/branch/condition/toggle/FSM | Missing | `coverage_cli`; no instrumentation/database |
+| Code coverage: line/branch/condition/toggle/FSM | Partial | `coverage_cli` now verifies real procedural line and signal toggle counts in a JSON database; branch/condition/FSM and VCS VDB remain missing. See `docs/COVERAGE.md`. |
 | Functional coverage: covergroups/bins/crosses | Missing | `covergroup` |
-| Coverage merge/exclusions/URG/planning/closure | Missing | No coverage database, URG command or reports |
+| Coverage merge/exclusions/URG/planning/closure | Partial | `svstudio coverage-merge` sums compatible JSON line/toggle runs; exclusions, VCS VDB/URG, planning and closure remain missing. See `docs/COVERAGE.md`. |
 | PSL/OVL/OpenVera compatibility | Missing/unverified | No dedicated engines; `-ntb` ignored |
 | Xprop and race-elimination modes | Missing | `xprop_cli`; ordinary four-state storage is not Xprop |
 | UPF/native low-power simulation | Missing | No power-intent parser or power-state runtime |

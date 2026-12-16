@@ -17,6 +17,30 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-16: executable line/toggle coverage and JSON merge subset
+
+- Source-kernel `-cm line+tgl` (also individual `line`/`tgl`) now counts
+  executed procedural statement lines and known 0->1/1->0 signal bit
+  transitions and writes a documented `svstudio-coverage-v1` JSON database
+  via `--coverage-db`. `vcs` snapshots retain the selected modes for `simv`.
+  `svstudio coverage-merge OUTPUT DB DB...` sums compatible inventories
+  and rejects incompatible ones. Three focused tests verify measured hits,
+  toggles, uncovered lines, snapshots, merges and explicit rejection of
+  unsupported switches/native backend.
+- Full suite **198 tests, 5 skipped** (C compiler unavailable); audit
+  **60 MATCH, 5 REJECTED, 1 UNVERIFIED_ACCEPTANCE** across **66** probes,
+  with `coverage_cli` MATCH checking database content. Matrix changes only
+  code coverage and coverage merge from Missing to **Partial**. See
+  `docs/COVERAGE.md`. Generated status freshness check passed.
+- Not VCS `.vdb` or URG; condition/branch/FSM coverage, functional
+  covergroups, exclusion, source fingerprint, coverage planning/closure,
+  GUI/native instrumentation remain missing. The other requested areas
+  (Xprop/race modes, UPF, multicore/HyperSim, DPO/ICO, SDC, vendor APIs)
+  also remain Missing. Next: implement and test functional covergroup/bin
+  sampling or extend condition/branch coverage; verify database behavior
+  against an authorized VCS release before parity claims. Installed
+  Windows product not rebuilt/audited.
+
 ### 2026-12-16: SVA sampled-value and disable-iff subset
 
 - Clocked `assert property (@(posedge/negedge clk) disable iff(expr) ...)`

@@ -39,6 +39,7 @@ Usage:
   svstudio demo [-gui=dve]              Run the installed counter example
   svstudio examples <directory>         Copy examples into a new project
   svstudio dashboard                    Open the live VCS/DVE feature dashboard
+  svstudio coverage-merge <out> <db> <db>...  Merge compatible svstudio coverage JSON
   svstudio doctor [--desktop]           Check the installed runtime and resources
   vcs [VCS-style options] <file>...      Compile to a VCS-style simv executable
   ./simv [runtime options]               Run a previously compiled snapshot
@@ -55,6 +56,8 @@ Compile options:
   -pvalue+NAME=VALUE+...   VCS-style parameter override syntax
   -sv_lib <path>           Load a DPI-C shared library (int input/return subset)
   --protect-key NAME=PEM   Authorized SVStudio IEEE 1735 v1 key (required again by simv)
+  -cm line+tgl             Source-kernel line/toggle coverage subset
+  --coverage-db <file>     Write svstudio JSON coverage (not a VCS VDB)
   +incdir+dir1+dir2        Add include search directories
   +define+NAME[=VALUE]     Define preprocessor macros
   -y <directory>           Search module-name files on demand
@@ -115,6 +118,8 @@ class CliConfig:
     native_partition: bool = False
     dpi_libraries: list[str] = field(default_factory=list)
     protected_keys: dict[str, str] = field(default_factory=dict)
+    coverage_modes: set[str] = field(default_factory=set)
+    coverage_db: str | None = None
 
 
 class Tee:
@@ -254,6 +259,20 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             if not sep or not key or not path:
                 raise CliError("--protect-key requires NAME=PEM_FILE")
             cfg.protected_keys[key] = path
+        elif token == "-cm":
+            modes = set(next_value(token).split("+"))
+            if not modes or not modes <= {"line", "tgl"}:
+                raise CliError("-cm currently supports only line+tgl; cond/branch/FSM are not implemented")
+            cfg.coverage_modes |= modes
+        elif token.startswith("-cm="):
+            modes = set(token[4:].split("+"))
+            if not modes or not modes <= {"line", "tgl"}:
+                raise CliError("-cm currently supports only line+tgl; cond/branch/FSM are not implemented")
+            cfg.coverage_modes |= modes
+        elif token == "--coverage-db":
+            cfg.coverage_db = next_value(token)
+        elif token.startswith("--coverage-db="):
+            cfg.coverage_db = token.split("=", 1)[1]
         elif token.startswith("--protect-key="):
             key, sep, path = token[len("--protect-key="):].partition("=")
             if not sep or not key or not path:
@@ -341,6 +360,8 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
         raise CliError("-Mupdate requires --native; snapshot compilation is not incremental")
     if cfg.native_partition and not cfg.native:
         raise CliError("--native-partition requires --native")
+    if cfg.coverage_db and not cfg.coverage_modes:
+        raise CliError("--coverage-db requires -cm line or -cm tgl")
     return cfg
 
 
@@ -370,7 +391,8 @@ def compilation_options(cfg: CliConfig) -> CompilationOptions:
 
 def kernel_options(cfg: CliConfig) -> dict:
     options: dict = {"seed": cfg.seed, "plusargs": set(cfg.plusargs),
-                     "dpi_libraries": list(cfg.dpi_libraries)}
+                     "dpi_libraries": list(cfg.dpi_libraries),
+                     "coverage_modes": sorted(cfg.coverage_modes)}
     if cfg.vcd:
         options["vcd"] = cfg.vcd
     if cfg.max_time is not None:
@@ -417,6 +439,13 @@ def simulate(cfg: CliConfig, stream: TextIO) -> int:
         stream.write(f"error: {exc}\n")
         return 1
     code = kernel.run()
+    if kernel.coverage is not None:
+        filename = cfg.coverage_db or "coverage.svstudio.json"
+        try:
+            kernel.coverage.write(filename)
+        except OSError as exc:
+            stream.write(f"error: cannot write coverage database {filename!r}: {exc}\n")
+            return 1
     passes = sum(stats.get("pass", 0) for stats in kernel.assertion_stats.values())
     failures = sum(stats.get("fail", 0) for stats in kernel.assertion_stats.values())
     if cfg.stats or failures:
@@ -465,6 +494,9 @@ def apply_ucli_script(cfg: CliConfig, script: str | Path) -> None:
 def run_with_gui(cfg: CliConfig, stream: TextIO) -> int:
     """Launch the native debugger before simulation, or run in batch mode."""
     if cfg.gui:
+        if cfg.coverage_modes:
+            stream.write("error: coverage database writing from the interactive debugger is not implemented\n")
+            return 2
         compilation = compile_design(cfg, stream)
         if compilation is None:
             return 1
@@ -497,6 +529,8 @@ def snapshot_data(cfg: CliConfig) -> dict:
             "stats": cfg.stats,
             "assert_exit": cfg.assert_exit,
             "dpi_libraries": [str(Path(path).resolve()) for path in cfg.dpi_libraries],
+            "coverage_modes": sorted(cfg.coverage_modes),
+            "coverage_db": cfg.coverage_db,
         },
     }
 
@@ -529,6 +563,8 @@ def config_from_snapshot(snapshot_path: Path) -> CliConfig:
     cfg.stats = bool(run_data.get("stats", False))
     cfg.assert_exit = bool(run_data.get("assert_exit", False))
     cfg.dpi_libraries = list(run_data.get("dpi_libraries", []))
+    cfg.coverage_modes = set(run_data.get("coverage_modes", []))
+    cfg.coverage_db = run_data.get("coverage_db")
     return cfg
 
 
@@ -570,6 +606,9 @@ def native_main(cfg: CliConfig, run: bool = False) -> int:
     """Compile the checked subset directly into an object and native binary."""
     from .native import NativeError, build_native
 
+    if cfg.coverage_modes:
+        sys.stderr.write("native: coverage instrumentation is supported only in the source kernel\n")
+        return 2
     if cfg.protected_keys:
         sys.stderr.write("native: protected-source compilation is unsupported; "
                          "native generated files may expose plaintext\n")
@@ -684,6 +723,10 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
         if runtime.dpi_libraries:
             cfg.dpi_libraries.extend(runtime.dpi_libraries)
         cfg.protected_keys.update(runtime.protected_keys)
+        if runtime.coverage_modes:
+            cfg.coverage_modes = runtime.coverage_modes
+        if runtime.coverage_db:
+            cfg.coverage_db = runtime.coverage_db
         cfg.stats = cfg.stats or runtime.stats
         cfg.assert_exit = cfg.assert_exit or runtime.assert_exit
         cfg.gui = cfg.gui or runtime.gui
@@ -767,6 +810,17 @@ def main(argv: Iterable[str] | None = None) -> int:
         sys.stdout.write(HELP)
         return 0
     command = args[0]
+    if command == "coverage-merge":
+        from .coverage import merge_databases
+        if len(args) < 4:
+            sys.stderr.write("usage: svstudio coverage-merge <output> <db> <db>...\n")
+            return 2
+        try:
+            merge_databases(args[2:], args[1])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            sys.stderr.write(f"coverage-merge: {exc}\n")
+            return 1
+        return 0
     if command == "doctor":
         from .product import doctor
         return doctor(args[1:])

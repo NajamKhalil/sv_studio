@@ -28,6 +28,8 @@ def execute_stmt(
     if kernel is not None:
         if kernel.finish_requested and not kernel.finalizing:
             return
+        if kernel.coverage is not None:
+            kernel.coverage.hit(stmt)
         kernel.statement_steps += 1
         if kernel.statement_steps > kernel.max_statement_steps:
             raise RuntimeError("statement limit exceeded; possible non-yielding process")
