@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-16.
+Last updated: 2026-12-21.
 
 ## User requirements — preserve across sessions
 
@@ -17,6 +17,112 @@ Last updated: 2026-12-16.
 
 ## Current work
 
+### 2026-12-21: deterministic replay checkpoint subset
+
+- Added `--save-state FILE` and `--restore-state FILE` to the source-kernel CLI.
+  Save records observable signal/forced values, RNG state, time and an embedded
+  design snapshot at a quiescent boundary. Restore re-elaborates from the
+  embedded snapshot, deterministically replays to that time, verifies every
+  recorded value and RNG state, then continues normal execution.
+- This is explicitly not VCS state checkpointing: suspended process/generator
+  state is not serialized; `$save`/`$restore`/`$checkpoint`/`$incsave`/
+  `$reseed` remain diagnosed; DPO/ICO optimizations remain missing. Changed
+  external inputs are detected as replay mismatches rather than resumed.
+  GUI/native flows reject checkpoints. See `docs/SAVE_RESTORE.md`.
+- Five focused regressions cover successful replay/continue, value mismatch,
+  embedded-snapshot-only restore with runtime-option rejection, invalid files
+  and GUI/native rejection. Matrix/audit mark checkpoint/reseed **Partial** and
+  the combined DPO/ICO row **Partial** with the optimization gap explicit.
+- Full suite: 241 tests run, 5 skipped, no failures. Five focused checkpoint
+  regressions passed. Status regeneration and `--check` passed after metadata
+  updates.
+- Next: rebuild/smoke-test the standalone installer (checkpoint, benchmark,
+  Xprop and SDC options are source-tested only). For true VCS save/restore,
+  obtain a named release's checkpoint format/semantics and process-state
+  serialization requirements before making parity claims.
+
+### 2026-12-21: bounded Xprop and SDC clock-check subsets
+
+- Added a checked native `-xprop[=tmerge|xmerge|vmerge]` source-kernel subset.
+  On an unknown integral `if` condition, supported branches execute in shadow
+  state and assignment results merge without speculative writes, I/O, listeners
+  or coverage. `tmerge` retains agreeing bits, `xmerge` writes X to targets,
+  and a missing else retains the entry value. Unsupported ambiguous branches,
+  targets and instrumentation fail with a source-located diagnostic before any
+  mutation. This is not full VCS Xprop/race elimination: no case/edge/net/array/
+  UDP/glitch/race-region modes, config files or native-backend support.
+- Added `--sdc FILE` with a strict `create_clock` `get_ports`/`get_nets` subset.
+  Constraints bind existing scalar signals, validate positive integral-fs
+  periods, persist in snapshots and can be replaced at runtime. Known 0->1
+  transitions are checked against the period; mismatches report the SDC file
+  location and fail the run. Unknown/too-short traces are never reported as
+  passes. No Tcl, generated clocks, exceptions or static timing analysis.
+- Matrix and audit mark Xprop, SDC and bounded CLI flags **Partial**. UPF,
+  multicore/HyperSim, true process-state save/restore, DPO/ICO, vendor
+  integrations and commercial-scale performance/capacity remain
+  **Missing/Unverified** with explicit prerequisites recorded in the matrix and
+  `docs/ADVANCED_RUNTIME.md`; the later replay-checkpoint subset is separate.
+- Verification: 12 focused Xprop/SDC regressions passed; full suite ran
+  236 tests, 5 skipped, with no failures. Documentation/status were updated;
+  status regeneration and `--check` passed after metadata updates.
+- Next: rebuild and smoke-test the standalone installer (new CLI options and
+  benchmark are source-tested only). A full UPF/race implementation needs
+  selected VCS release semantics, fixtures or licensed differential runs;
+  vendor integrations need documented APIs and testbenches.
+
+### 2026-12-19: correctness-gated performance measurement
+
+- Added installable `svstudio benchmark`: generated NBA, hierarchy and fanout
+  workloads with configurable lanes/steps/repeats and isolated workers with
+  timeouts. Validates final values, final time, diagnostics and runtime status.
+  Reports compile/run timing samples and medians; a separate worker measures
+  peak traced Python allocations (not process RSS). Records environment,
+  workload/package source digests and UTC timestamp.
+- Recorded all three cases at 8 lanes/100 steps and 32 lanes/1000 steps, three
+  timing runs plus one memory run each. All validated. Raw JSON evidence is in
+  `docs/audit/performance_baseline.json` and `performance_scale32.json`; semantics,
+  results and limitations are documented in `docs/PERFORMANCE.md`.
+- Commercial-scale performance remains Unverified. Xprop/race elimination,
+  UPF, multicore execution, state save/restore/DPO/ICO, SDC and vendor-tool
+  integrations remain Missing. Native object caching exists but is distinct
+  from runtime optimization or state checkpointing.
+- Five focused benchmark regressions passed, including wrong-value/time/error
+  rejection, isolated CLI reports and timeout failure reporting. Full suite:
+  224 tests run, 5 skipped, no failures. Counter example: 7 assertions passed.
+  Status regenerated and freshness checked after metadata updates.
+- Next: independently sweep lanes and steps; collect process RSS and profile
+  bottlenecks before changing the scheduler. Define Xprop merge/side-effect
+  semantics before implementing an instrumentation mode. Obtain documented
+  vendor integration APIs/fixtures. Rebuild and smoke-test the standalone
+  installer (benchmark command has not been tested frozen).
+- Prior VCD hierarchy/precision/history work remains local and is preserved.
+  No commit/push performed in this session.
+
+### 2026-12-18: VCD hierarchy/precision and native value-history subset
+
+- Writer emits nested ordinary scopes instead of flattened names and writes
+  integer kernel femtoseconds with a 1fs header. Tested colliding flattened
+  names, widths, X/Z and 1fs transitions through both writer/reader and kernel.
+  Full escaped scope/range/type/alias writer fidelity remains unverified.
+- VCD reader tokenizes line-by-line, avoiding a whole-file text/token copy.
+  All transitions remain resident; scalable indexing is still Missing.
+- Native VCD viewer Value history opens a scrollable selected-signal table;
+  same-tick records are retained. Live history, pagination, cursor linking
+  and editing are pending. Matrix marks list/value history Partial.
+- Verification: 3 focused tests passed; full suite ran 219 tests, 5 skipped,
+  no failures. Counter example passed (7 assertions). Status regeneration
+  and freshness check are required after metadata edits.
+- Remaining requested work: native VPD read/write/live tracking; FSDB/FST
+  interoperability; persistent trace indexing and viewport rendering; memory/
+  MDA editor; connectivity schematics and drivers/loads/X tracing; assertion
+  attempt browser; class/process inspector; multiple-design comparison.
+  These remain Missing, not implemented by the VCD changes.
+- Next: add a persistent trace index and lazy range queries with bounded-memory
+  tests, then use those queries for waveform drawing and paginated history.
+  For binary formats, establish real format libraries/specifications and
+  independent fixtures before implementing readers/writers. Rebuild and audit
+  the standalone Windows installer; current changes are source-tested only.
+
 ### 2026-12-16: native VCD waveform comparison subset
 
 - Added a native VCD-only comparison engine (`svstudio/waveform.py`): compares
@@ -32,9 +138,8 @@ Last updated: 2026-12-16.
 - VPD native read/write/live tracking and FSDB/FST interoperability remain
   **Missing** and explicitly rejected; VPD paths are still only limited legacy
   aliases where accepted, not supported databases.
-- Next after verification: run the full suite and `python scripts/update_status.py`,
-  commit/push, then continue with either selected DVE reference comparison or
-  installed Windows build audit.
+- Verification completed: 216 tests run, 5 skipped; status freshness passed.
+  Commit f8bc1f0 pushed successfully to main.
 
 ### 2026-12-16: native live waveform bus/virtual expression subset
 

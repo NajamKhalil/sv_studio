@@ -201,6 +201,11 @@ class Kernel:
     def __init__(self, design, options: dict | None = None, stdout=None, diag: DiagnosticBag | None = None):
         self.design = design
         self.options = dict(options or {})
+        self.xprop = self.options.get("xprop", "vmerge")
+        if self.xprop not in ("vmerge", "tmerge", "xmerge"):
+            raise ValueError(f"unsupported xprop mode: {self.xprop}")
+        if self.xprop != "vmerge" and self.options.get("coverage_modes"):
+            raise ValueError("xprop with code coverage instrumentation is unsupported")
         self.debugger = None
         self.current_process = None
         self.coverage = None
@@ -233,6 +238,10 @@ class Kernel:
         self.finished = False
         self.finish_requested = False
         self.exit_code = 0
+        self.sdc_monitor = None
+        if self.options.get("sdc_files"):
+            from .sdc import ClockMonitor, read_clocks
+            self.sdc_monitor = ClockMonitor(read_clocks(self.options["sdc_files"], design))
         self.time_unit_fs = getattr(design, "time_unit_multiplier", 1) * TIME_UNIT_FS[design.time_unit]
         self.max_time_fs = int(self.options.get("max_time", 0) * self.time_unit_fs) if self.options.get("max_time") else None
         self.rng = random.Random(self.options.get("seed", 1))
@@ -245,6 +254,7 @@ class Kernel:
         self.assertion_stats: dict[str, dict[str, int]] = {}
         self.assertion_failures: list[str] = []
         self.property_state: dict[int, dict] = {}
+        self.saved_state = None
         self._delta_steps = 0
         self.max_delta_steps = int(self.options.get("max_delta_steps", 200000))
         self.started = False
@@ -391,6 +401,10 @@ class Kernel:
     def close(self) -> None:
         """Release waveform resources on completion or debugger shutdown."""
         if not self.finalized:
+            if self.options.get("save_state") and self.saved_state is None:
+                from .state import capture_state
+
+                self.saved_state = capture_state(self, self.options.get("save_state_snapshot", {}))
             self.finalized = True
             self.finalizing = True
             for process in self.finalizers:
@@ -402,6 +416,8 @@ class Kernel:
         if self.vcd is not None:
             self.vcd.close()
             self.vcd = None
+        if self.sdc_monitor is not None:
+            self.sdc_monitor.report(self.stdout)
 
     def settle(self) -> None:
         while self.postponed:

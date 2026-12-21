@@ -1,0 +1,190 @@
+{
+  "format": "svstudio-benchmark-v1",
+  "version": "0.1.0",
+  "recorded_at_utc": "2026-12-19T07:51:01.315075+00:00",
+  "package_source_sha256": "1ccfa2d01527b2a8ede65c1c2e8c65eb0c047528d5e21b145b4f55cebb3c014c",
+  "backend": "python-source-kernel",
+  "environment": {
+    "platform": "Windows-10-10.0.19045-SP0",
+    "machine": "AMD64",
+    "processor": "Intel64 Family 6 Model 158 Stepping 10, GenuineIntel",
+    "logical_cpus": 6,
+    "python": "3.12.10",
+    "executable": "C:\\Users\\najam\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+    "frozen": false
+  },
+  "configuration": {
+    "lanes": 32,
+    "steps": 1000,
+    "repeats": 3,
+    "timeout_seconds": 60.0
+  },
+  "scope": "Synthetic microbenchmarks; no commercial-scale or VCS comparison claim.",
+  "results": [
+    {
+      "case": "nba",
+      "status": "passed",
+      "samples": [
+        {
+          "case": "nba",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "de43e0b9a29a9af5a8b909e859ab03bd3b4dff796bbf65be0dbab79e842f9dc1",
+          "validated": true,
+          "signals": 32,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.02159730007406324,
+          "simulate_seconds": 1.4354478999739513
+        },
+        {
+          "case": "nba",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "de43e0b9a29a9af5a8b909e859ab03bd3b4dff796bbf65be0dbab79e842f9dc1",
+          "validated": true,
+          "signals": 32,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.017865699948742986,
+          "simulate_seconds": 1.4304393000202253
+        },
+        {
+          "case": "nba",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "de43e0b9a29a9af5a8b909e859ab03bd3b4dff796bbf65be0dbab79e842f9dc1",
+          "validated": true,
+          "signals": 32,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.018176599987782538,
+          "simulate_seconds": 1.435879800003022
+        }
+      ],
+      "median_compile_seconds": 0.018176599987782538,
+      "median_simulate_seconds": 1.4354478999739513,
+      "memory_sample": {
+        "case": "nba",
+        "lanes": 32,
+        "steps": 1000,
+        "source_sha256": "de43e0b9a29a9af5a8b909e859ab03bd3b4dff796bbf65be0dbab79e842f9dc1",
+        "validated": true,
+        "signals": 32,
+        "processes": 33,
+        "simulated_time_fs": 1001000000,
+        "peak_traced_python_bytes": 896697
+      }
+    },
+    {
+      "case": "hierarchy",
+      "status": "passed",
+      "samples": [
+        {
+          "case": "hierarchy",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "f32a72f48e3ee121f523e6c10f8ad8852cca2647d3e651f8548b63178c17f3ef",
+          "validated": true,
+          "signals": 32,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.013394200010225177,
+          "simulate_seconds": 1.3632751998957247
+        },
+        {
+          "case": "hierarchy",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "f32a72f48e3ee121f523e6c10f8ad8852cca2647d3e651f8548b63178c17f3ef",
+          "validated": true,
+          "signals": 32,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.009033599984832108,
+          "simulate_seconds": 1.3766483999788761
+        },
+        {
+          "case": "hierarchy",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "f32a72f48e3ee121f523e6c10f8ad8852cca2647d3e651f8548b63178c17f3ef",
+          "validated": true,
+          "signals": 32,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.008881299989297986,
+          "simulate_seconds": 1.381315500009805
+        }
+      ],
+      "median_compile_seconds": 0.009033599984832108,
+      "median_simulate_seconds": 1.3766483999788761,
+      "memory_sample": {
+        "case": "hierarchy",
+        "lanes": 32,
+        "steps": 1000,
+        "source_sha256": "f32a72f48e3ee121f523e6c10f8ad8852cca2647d3e651f8548b63178c17f3ef",
+        "validated": true,
+        "signals": 32,
+        "processes": 33,
+        "simulated_time_fs": 1001000000,
+        "peak_traced_python_bytes": 804039
+      }
+    },
+    {
+      "case": "fanout",
+      "status": "passed",
+      "samples": [
+        {
+          "case": "fanout",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "a5aab1d9ffdf428619d1f49fc6388e943e21bd942778c6ca3a46f94613659c15",
+          "validated": true,
+          "signals": 33,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.01294769998639822,
+          "simulate_seconds": 0.5333982000593096
+        },
+        {
+          "case": "fanout",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "a5aab1d9ffdf428619d1f49fc6388e943e21bd942778c6ca3a46f94613659c15",
+          "validated": true,
+          "signals": 33,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.007915899972431362,
+          "simulate_seconds": 0.5379446999868378
+        },
+        {
+          "case": "fanout",
+          "lanes": 32,
+          "steps": 1000,
+          "source_sha256": "a5aab1d9ffdf428619d1f49fc6388e943e21bd942778c6ca3a46f94613659c15",
+          "validated": true,
+          "signals": 33,
+          "processes": 33,
+          "simulated_time_fs": 1001000000,
+          "compile_seconds": 0.00807169999461621,
+          "simulate_seconds": 0.5235045000445098
+        }
+      ],
+      "median_compile_seconds": 0.00807169999461621,
+      "median_simulate_seconds": 0.5333982000593096,
+      "memory_sample": {
+        "case": "fanout",
+        "lanes": 32,
+        "steps": 1000,
+        "source_sha256": "a5aab1d9ffdf428619d1f49fc6388e943e21bd942778c6ca3a46f94613659c15",
+        "validated": true,
+        "signals": 33,
+        "processes": 33,
+        "simulated_time_fs": 1001000000,
+        "peak_traced_python_bytes": 624014
+      }
+    }
+  ]
+}

@@ -248,7 +248,7 @@ Status meanings:
 | System tasks/functions and file I/O | Partial/broken | A01/A02; `$typename` grouped with width-returning functions; incomplete read/format support |
 | Memory read/write tasks | Missing | `$readmemh` silently ignored; memory storage absent |
 | Plusarg querying/seeding | Partial/broken | Prefix matching probe fails; VCS random-seed switch treated as plusarg |
-| Save/restore/checkpoint/reseed | Partial | `-seed`/`+ntb_random_seed=` and `$srandom` reseed RNG; save/restore/checkpoint/restart tasks diagnosed; no simulation-state checkpoint/restore. See `docs/SAVE_RESTORE.md`. |
+| Save/restore/checkpoint/reseed | Partial | `-seed`/`+ntb_random_seed=` and `$srandom` reseed RNG. `--save-state`/`--restore-state` write and verify deterministic replay checkpoints (observable values, forced values, time and RNG) with an embedded snapshot, then continue; no suspended-process state or VCS file compatibility. `$save`/`$restore`/`$checkpoint`/`$incsave`/`$reseed` remain diagnosed. See `docs/SAVE_RESTORE.md`. |
 | PLI/ACC/VPI/DPI/DirectC | Partial | Module-local DPI-C imported `int` input/return and `void` calls use real shared libraries via `-sv_lib` in the source kernel, including snapshots. PLI/ACC/VPI/DirectC, DPI exports, other types and full native ABI missing. See `docs/FOREIGN_INTERFACES.md`. |
 | VHDL/mixed HDL/SystemC/AMS | Partial | Strict VHDL entity/architecture concurrent-logic subset executes through the four-state kernel; mixed SV/VHDL instance and snapshot tested. Processes/full VHDL, SystemC and AMS missing. See `docs/VHDL_MIXED.md`. |
 | Encrypted/protected IP | Partial | Project-owned key RSA/AES-CBC v1-shaped envelope decrypts and compiles in the source kernel; no authenticated payload, rights/license enforcement, vendor IP or VCS interoperability. See `docs/PROTECTED_IP.md`. |
@@ -264,15 +264,16 @@ Status meanings:
 | Code coverage: line/branch/condition/toggle/FSM | Partial | `coverage_cli` now verifies real procedural line and signal toggle counts in a JSON database; branch/condition/FSM and VCS VDB remain missing. See `docs/COVERAGE.md`. |
 | Functional coverage: covergroups/bins/crosses | Partial | `covergroup` probe now checks explicit-bin and two-point cross hit counts in source-kernel JSON. Automatic/transition/ignore bins and VCS VDB remain missing. See `docs/FUNCTIONAL_COVERAGE.md`. |
 | Coverage merge/exclusions/URG/planning/closure | Partial | `svstudio coverage-merge` sums compatible JSON line/toggle runs; exclusions, VCS VDB/URG, planning and closure remain missing. See `docs/COVERAGE.md`. |
+| Coverage / library / Xprop CLI flags | Partial | Bounded `-cm line+tgl` and `-xprop` handlers are implemented; `cond`/`branch`/`FSM`/`assert` coverage modes are rejected, and there is no VCS coverage DB/library management, `-xprop` config files or native Xprop. See `docs/COVERAGE.md` and `docs/ADVANCED_RUNTIME.md`. |
 | PSL/OVL/OpenVera compatibility | Missing/unverified | No dedicated engines; `-ntb` ignored |
-| Xprop and race-elimination modes | Missing | `xprop_cli`; ordinary four-state storage is not Xprop |
+| Xprop and race-elimination modes | Partial | `-xprop[=tmerge|xmerge|vmerge]` merges unknown-condition blocking-assignment branches in a checked shadow-state subset without speculative side effects; unsupported branches fail before mutation. No case/edge/net/array/race-region modes and no native backend. See `docs/ADVANCED_RUNTIME.md`. |
 | UPF/native low-power simulation | Missing | No power-intent parser or power-state runtime |
 | Multicore/FGP/HyperSim-equivalent execution | Missing | Single Python event loop |
 | Dynamic test loading/reconfiguration/precompiled IP | Missing | No loadable compiled design/test infrastructure |
-| DPO/ICO-equivalent optimization | Missing | No performance/coverage optimization subsystem |
-| SDC-aware simulation | Missing | No SDC model/path verification |
+| Save/restore / DPO / ICO optimizations | Partial | Deterministic replay checkpoints verify state before continuing; not VCS state checkpointing and no process serialization. No DPO/ICO optimization passes; native partitions are build-only caches. See `docs/SAVE_RESTORE.md` and `docs/PERFORMANCE.md`. |
+| SDC-aware simulation | Partial | `--sdc` strictly parses `create_clock` `get_ports`/`get_nets` constraints, binds scalar signals, checks observed known 0->1 periods with source-located reports and records constraints in snapshots. No Tcl, generated clocks, exceptions or static timing. See `docs/ADVANCED_RUNTIME.md`. |
 | Verdi/VIP/VC Formal/ZeBu integrations | Missing | No integration APIs or interoperability tests |
-| Commercial-scale performance/capacity parity | Unverified | No comparable design corpus, reference runs or benchmarks |
+| Commercial-scale performance/capacity parity | Unverified | Correctness-gated source-kernel microbenchmarks now record NBA/hierarchy/fanout timing and separate traced-Python memory at two small configurations. No commercial corpus, RSS or VCS reference runs. See `docs/PERFORMANCE.md`. |
 
 ### DVE GUI and debug — R2, R3
 
@@ -301,9 +302,9 @@ Status meanings:
 | Waveform comparisons and difference reports | Partial | Native VCD-only compare engine reports sampled value/width/missing-signal differences (`svstudio wave-compare`, VCD viewer Compare...). Not VCS VPD compare, no FSDB/FST/analog/transaction compare, no tolerance/rename mapping/diff overlay. See `docs/WAVE_COMPARE.md`. |
 | VPD native read/write/live database tracking | Missing | A10. `-vpd` is only a limited alias/path in some flows; no native VPD reader/writer/live database tracking. |
 | FSDB/FST database interoperability | Missing | Explicitly rejected; no readers/writers/conversion interop. |
-| Full VCD read/write and hierarchy round trip | Partial/broken | Reader has scope/alias basics; A14; tokenized full-file load |
-| Scalable trace loading/indexing/streaming | Missing/unverified | Loads complete file and draws all selected segments |
-| List/value history window | Missing | No equivalent list view |
+| Full VCD read/write and hierarchy round trip | Partial | Writer preserves ordinary dotted scopes and integer femtosecond timestamps; tested through simulator and reader. Full escaped scope/range/type/alias writer fidelity remains unverified. |
+| Scalable trace loading/indexing/streaming | Missing/unverified | Reader tokenizes line-by-line but retains all transitions; no index/lazy loading and draws all selected segments. |
+| List/value history window | Partial | Native VCD viewer selected-signal time/raw-value table retains same-tick records. No live list, pagination or linked cursor. |
 | Memory/MDA window/editor | Missing | No memory storage/view model |
 | Design/path schematics and fanin/fanout | Missing | No connectivity renderer |
 | Drivers/loads tracing and X-cause tracing | Missing | No tracing engine/UI |
@@ -312,6 +313,23 @@ Status meanings:
 | Multiple design/database comparisons | Missing | One design/database per window flow |
 | Source edit/recompile/project management workflow | Partial | Welcome dialog opens files; no integrated edit/build project workflow |
 | Help/documentation/preferences integration | Missing/partial | CLI help and external Markdown only |
+
+2026-12-21 replay checkpoint milestone: `--save-state` records observable
+signal/forced/RNG state and an embedded snapshot at a quiescent time boundary;
+`--restore-state` deterministically replays to that time, verifies values and
+RNG state, then continues. This is not VCS state checkpointing: suspended
+process state is not serialized, `$save`/`$restore`/`$checkpoint` remain
+diagnosed, and DPO/ICO optimizations are not implemented. Full-suite evidence
+after this addition is 241 tests run, 5 skipped. See `docs/SAVE_RESTORE.md`.
+
+2026-12-21 bounded advanced-runtime milestone: `-xprop` now implements a
+checked conditional X-propagation subset over shadow state; ambiguous
+unsupported branches fail before mutating real signals. `--sdc` now strictly
+interprets a `create_clock` subset and checks observed known clock periods with
+source-located diagnostics. Full-suite evidence is 236 tests run, 5 skipped.
+These changes do not establish VCS Xprop/race/SDC parity, nor do they implement
+UPF, multicore/HyperSim, simulation-state save/restore/DPO/ICO, vendor
+integrations or commercial-scale capacity. See `docs/ADVANCED_RUNTIME.md`.
 
 ## CLI inventory result
 

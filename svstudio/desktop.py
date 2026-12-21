@@ -933,6 +933,7 @@ class WaveViewer:
         radix_box.pack(side="left")
         radix_box.bind("<<ComboboxSelected>>", self.set_radix)
         ttk.Button(bar, text="Compare…", command=self.compare_vcd).pack(side="left", padx=4)
+        ttk.Button(bar, text="Value history", command=self.show_history).pack(side="left")
         panes = ttk.Panedwindow(root, orient="horizontal")
         panes.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(panes, selectmode="extended")
@@ -1004,6 +1005,29 @@ class WaveViewer:
         for name in self.tree.selection():
             self.radices[name] = self.radix.get()
         self.draw()
+
+    def show_history(self):
+        names = self.tree.selection()
+        if not names:
+            self.measurement.set("select signals before opening value history")
+            return
+        win = tk.Toplevel(self.root)
+        win.title(f"Value history — ticks of {self.db.timescale}")
+        win.geometry("800x500")
+        table = ttk.Treeview(win, columns=("time", "signal", "value"), show="headings")
+        for column in ("time", "signal", "value"):
+            table.heading(column, text=column.title())
+        scrollbar = ttk.Scrollbar(win, orient="vertical", command=table.yview)
+        table.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        table.pack(fill="both", expand=True)
+        # Keep same-tick records in source order within each signal.
+        records = sorted((tick, name, index, value)
+                         for name in names
+                         for index, (tick, value) in enumerate(self.db.changes[name]))
+        for tick, name, _, value in records:
+            table.insert("", "end", values=(tick, name, value))
+        return table
 
     def compare_vcd(self):
         from tkinter import filedialog, messagebox

@@ -21,13 +21,27 @@ class VCDWriter:
             self.ids[signal.path] = identifier
         self.handle.write("$date\n    " + datetime.now().strftime("%Y-%m-%d %H:%M:%S") + "\n$end\n")
         self.handle.write("$version\n    sv_studio open-source SystemVerilog simulator\n$end\n")
-        self.handle.write("$timescale\n    1ps\n$end\n")
-        self.handle.write("$scope module top $end\n")
+        # The kernel supplies integer femtoseconds. Preserve every tick rather
+        # than truncating sub-picosecond events.
+        self.handle.write("$timescale\n    1fs\n$end\n")
+        scopes = []
         for signal in design.all_signals:
-            name = signal.path.replace("\\", "").replace(".", "_")
+            name = signal.name
+            prefix = signal.path[:-len(name)].rstrip(".")
+            wanted = prefix.split(".") if prefix else []
+            common = 0
+            while common < min(len(scopes), len(wanted)) and scopes[common] == wanted[common]:
+                common += 1
+            for _ in scopes[common:]:
+                self.handle.write("$upscope $end\n")
+            for scope in wanted[common:]:
+                self.handle.write(f"$scope module {scope} $end\n")
+            scopes = wanted
             var_type = "reg" if signal.is_variable else "wire"
             self.handle.write(f"$var {var_type} {signal.width} {self.ids[signal.path]} {name} $end\n")
-        self.handle.write("$upscope $end\n$enddefinitions $end\n")
+        for _ in scopes:
+            self.handle.write("$upscope $end\n")
+        self.handle.write("$enddefinitions $end\n")
 
     def dump_header(self) -> None:
         """Header is emitted by the constructor; kept for API compatibility."""
@@ -46,10 +60,9 @@ class VCDWriter:
             changed.append((identifier, value))
         if not changed:
             return
-        time_ps = time_fs // 1000
-        if time_ps != self.last_time:
-            self.handle.write(f"#{time_ps}\n")
-            self.last_time = time_ps
+        if time_fs != self.last_time:
+            self.handle.write(f"#{time_fs}\n")
+            self.last_time = time_fs
         for identifier, value in changed:
             if value.width == 1:
                 self.handle.write(f"{value.text}{identifier}\n")

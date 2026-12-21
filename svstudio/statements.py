@@ -205,8 +205,12 @@ def execute_stmt(
         return
 
     if isinstance(stmt, A.IfStmt):
-        cond = ev.eval(stmt.cond).to_uint()
+        from .xprop import truth, execute_ambiguous
+        cond = truth(ev.eval(stmt.cond))
         if cond is None:
+            if kernel is not None and kernel.xprop != "vmerge":
+                execute_ambiguous(stmt, scope, kernel, diag)
+                return
             diag.warning("if condition is x/z; taking false branch", stmt.loc)
             cond = 0
         yield from execute_stmt(stmt.then_body if cond else stmt.else_body, scope, kernel, diag)

@@ -214,12 +214,12 @@
         {
           "name": "Plusarg querying and seeding",
           "status": "partial",
-          "note": "Prefix matching fixed; VCS seed switch not implemented."
+          "note": "Prefix matching fixed; -seed and +ntb_random_seed[=+] set the initial RNG seed and $srandom reseeds it. No VCS-identical random-stream validation."
         },
         {
           "name": "Save / restore / checkpoint / reseed",
           "status": "partial",
-          "note": "Interactive desktop Restart re-elaborates the design (no saved simulation state). $srandom(seed) reseeds the simulator RNG and -seed/+ntb_random_seed= set the initial seed. $save/$restore/$checkpoint/$restart/$incsave/$reseed are diagnosed as unsupported (no simulation-state save/restore/checkpoint). See docs/SAVE_RESTORE.md."
+          "note": "-seed/+ntb_random_seed= set the initial RNG; $srandom reseeds it. Deterministic replay checkpoints: --save-state records observable signal/forced/RNG state at a quiescent time boundary with an embedded design snapshot; --restore-state re-elaborates, replays to that time, verifies values and RNG, then continues. This is not VCS state checkpointing: no suspended-process serialization, no $save/$restore/$checkpoint/$incsave/$reseed tasks (diagnosed), no DPO/ICO. See docs/SAVE_RESTORE.md."
         },
         {
           "name": "PLI / ACC / VPI / DPI / DirectC",
@@ -338,38 +338,38 @@
         },
         {
           "name": "Xprop / race elimination modes",
-          "status": "missing",
-          "note": "-xprop rejected."
+          "status": "partial",
+          "note": "Native source-kernel subset via -xprop[=tmerge|xmerge|vmerge] (default vmerge). On an unknown integral if condition in the checked subset (whole-signal blocking assignments, if/block/nesting), it evaluates both branches in shadow state and merges results without speculative side effects (I/O, listeners, coverage, DPI/FFI, delays/NBA). tmerge keeps agreeing bits, xmerge marks assigned targets X, missing-else retains the entry value. Unsupported ambiguous control/statements or targets (case, loops, delays/NBA, member/select/index writes, calls, real/string, coverage/debugger) fail before mutation. Not VCS-complete xprop (no case/edge/UDP/array/net/glitch/race modes, no native backend). See tests/test_xprop.py."
         },
         {
           "name": "UPF / native low-power simulation",
           "status": "missing",
-          "note": "No power intent runtime."
+          "note": "No UPF parser or power-state runtime. Needs a selected UPF/IEEE 1801 revision, design binding, supply/domain networks, isolation/retention/level-shifter semantics, power-state events, corruption behavior and reference regressions; no fixtures or licensed VCS run are available."
         },
         {
           "name": "Multicore / HyperSim-equivalent execution",
           "status": "missing",
-          "note": "Single Python event loop."
+          "note": "Single Python event loop; benchmark workers are isolated sequential measurements, not parallel simulation. Needs a parallel scheduler with deterministic cross-partition synchronization, race-free event ordering, partitioned design fixtures and equivalence/performance evidence against a named reference."
         },
         {
           "name": "Save/restore / DPO / ICO optimizations",
-          "status": "missing",
-          "note": "No optimization subsystem."
+          "status": "partial",
+          "note": "Deterministic replay checkpoint subset is implemented and verified (--save-state/--restore-state). It does not serialize process state and is not VCS save/restore. No DPO/ICO optimization passes. Existing source snapshots re-elaborate and native partitions are build-only caches. See docs/SAVE_RESTORE.md and docs/PERFORMANCE.md."
         },
         {
           "name": "SDC-aware simulation",
-          "status": "missing",
-          "note": "No SDC model."
+          "status": "partial",
+          "note": "Strict interpreted subset via --sdc FILE (repeatable; snapshot retains paths). Supports only `create_clock -period <ns> [-name N] [get_ports {p}]` / `[get_nets path]` where the target resolves to an existing scalar top signal/net; period must be positive with integral femtosecond precision. Runtime observes known 0->1 edges and reports period mismatches with SDC source location (nonzero exit); X/Z transitions and too-short runs are reported as unobserved/unknown, not checked. No Tcl evaluation, no other SDC commands/objects/waveforms, no static timing/constraints/glassbox timing. See tests/test_sdc.py and docs/PERFORMANCE.md."
         },
         {
           "name": "Vendor integrations (Verdi/VIP/Formal/ZeBu)",
           "status": "missing",
-          "note": "No interoperability APIs."
+          "note": "No interoperability APIs or peer-tool fixtures. Needs documented integration interfaces, supported tool versions, licenses, VIP/formal/ZeBu testbenches and differential evidence before any compatibility claim."
         },
         {
           "name": "Commercial-scale performance/capacity",
           "status": "unverified",
-          "note": "No comparable designs or benchmarks."
+          "note": "Installed CLI benchmark runs correctness-gated NBA/hierarchy/fanout microbenchmarks in isolated workers, recording compile/run medians and separate traced-Python memory peaks. Two small scale configurations recorded; no commercial corpus, total RSS, native-backend or VCS reference results. See docs/PERFORMANCE.md."
         }
       ]
     },
@@ -413,8 +413,8 @@
         },
         {
           "name": "Coverage / library / Xprop CLI flags",
-          "status": "missing",
-          "note": "Rejected by audit probes."
+          "status": "partial",
+          "note": "Bounded flag support: -cm only accepts line+tgl in this build (cond/branch/FSM/assert are rejected) and -xprop=tmerge|xmerge|vmerge is accepted for the checked source-kernel subset; unsupported xprop modes/config files rejected. No -cm_dir/-cm_name/-cm_libs library management, no VCS coverage DB format, no xprop config files, no native xprop. See docs/COVERAGE.md and tests/test_xprop.py."
         },
         {
           "name": "DVE session (-session) loading",
@@ -569,17 +569,17 @@
         {
           "name": "Full VCD hierarchy round trip",
           "status": "partial",
-          "note": "Writer flattens scope and fixes timescale."
+          "note": "Writer preserves ordinary dotted signal hierarchy and integer kernel femtoseconds with a 1fs VCD timescale; reader round-trip tested including colliding flattened names and X/Z. Full escaped scope/range/type/alias writer fidelity remains unverified."
         },
         {
           "name": "Scalable trace loading / indexing",
           "status": "missing",
-          "note": "Loads whole file; draws all segments."
+          "note": "Reader tokenizes line-by-line, avoiding a whole-file text/token copy, but retains all transitions in memory; no persistent index, lazy history or viewport-limited rendering."
         },
         {
           "name": "List / value history window",
-          "status": "missing",
-          "note": "No equivalent."
+          "status": "partial",
+          "note": "Native VCD viewer Value history opens a scrollable time/signal/raw-value table for selected signals, retaining same-tick records. No live list, pagination, synchronized cursor, editing or DVE list-window parity."
         },
         {
           "name": "Memory / MDA window and editor",

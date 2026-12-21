@@ -46,3 +46,20 @@ commands. Virtual/slice rows are native-live-debugger only (not the VCD
 post-processing window), and the expression subset is not DVE-compatible.
 Enum-name mapping and analog/real plotting remain **Missing**.
 There is no DVE waveform format parity or installed Windows GUI audit yet.
+
+## VCD hierarchy, precision and history
+
+Simulation VCD output now emits ordinary signal hierarchy as nested scopes
+instead of flattening paths. Timestamps use `1fs`, preserving integer kernel
+time without picosecond truncation. This changes raw tick numbers relative
+to older exports; consumers must honor the timescale header. Full escaped
+scope names, declaration ranges/types and writer alias fidelity remain unverified.
+
+In the native VCD window, select signals and click **Value history** to open
+a scrollable time/signal/raw-value table. Same-tick records are retained in
+per-signal source order; ordering between signals does not imply scheduler
+ordering. This is a static post-processing table, without a live list,
+pagination, linked cursor or editing.
+
+The reader now tokenizes line-by-line, but still keeps every transition in
+memory. Persistent indexing and lazy/viewport-limited loading remain pending.

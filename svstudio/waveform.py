@@ -15,8 +15,13 @@ class WaveDatabase:
 
 
 def read_vcd(path: str | Path) -> WaveDatabase:
+    with Path(path).open(encoding="utf-8") as stream:
+        return _read_vcd_tokens(part for line in stream for part in line.split())
+
+
+def _read_vcd_tokens(parts) -> WaveDatabase:
     db = WaveDatabase()
-    tokens = iter(Path(path).read_text(encoding="utf-8").split())
+    tokens = iter(parts)
     scopes = []
     aliases: dict[str, list[str]] = {}
     time = 0

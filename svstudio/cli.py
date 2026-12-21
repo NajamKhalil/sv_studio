@@ -43,6 +43,7 @@ Usage:
   svstudio wave-compare <ref.vcd> <actual.vcd> [--signal n] [--start n] [--end n] [--report file]
                                        Compare two VCD traces and print a difference report
   svstudio doctor [--desktop]           Check the installed runtime and resources
+  svstudio benchmark [options]         Run correctness-gated performance microbenchmarks
   vcs [VCS-style options] <file>...      Compile to a VCS-style simv executable
   ./simv [runtime options]               Run a previously compiled snapshot
   dve -vpd <waveform>                    Open a waveform GUI
@@ -70,6 +71,10 @@ Compile options:
                            Accepted and ignored for VCS compatibility
 
 Runtime options:
+  -xprop[=tmerge|xmerge|vmerge]  Conditional X propagation (checked blocking subset)
+  --sdc <file>             Check SDC create_clock periods (nanoseconds; subset)
+  --save-state <file>      Write a deterministic replay checkpoint after the run
+  --restore-state <file>   Replay/verify a checkpoint, then continue (source kernel)
   -vcd, --vcd <file>       Write a VCD waveform (alias: -vpd)
   -gui[=dve]               Open the native interactive simulation debugger
   -ucli -i <script.tcl>    Apply a minimal UCLI dump script
@@ -122,6 +127,11 @@ class CliConfig:
     protected_keys: dict[str, str] = field(default_factory=dict)
     coverage_modes: set[str] = field(default_factory=set)
     coverage_db: str | None = None
+    xprop: str = "vmerge"
+    xprop_explicit: bool = False
+    sdc_files: list[str] = field(default_factory=list)
+    save_state: str | None = None
+    restore_state: str | None = None
 
 
 class Tee:
@@ -280,6 +290,23 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             if not sep or not key or not path:
                 raise CliError("--protect-key requires NAME=PEM_FILE")
             cfg.protected_keys[key] = path
+        elif token == "--sdc":
+            cfg.sdc_files.append(next_value(token))
+        elif token.startswith("--sdc="):
+            cfg.sdc_files.append(token.split("=", 1)[1])
+        elif token == "--save-state":
+            cfg.save_state = next_value(token)
+        elif token.startswith("--save-state="):
+            cfg.save_state = token.split("=", 1)[1]
+        elif token == "--restore-state":
+            cfg.restore_state = next_value(token)
+        elif token.startswith("--restore-state="):
+            cfg.restore_state = token.split("=", 1)[1]
+        elif token == "-xprop" or token.startswith("-xprop="):
+            cfg.xprop_explicit = True
+            cfg.xprop = token.split("=", 1)[1] if "=" in token else "tmerge"
+            if cfg.xprop not in ("tmerge", "xmerge", "vmerge"):
+                raise CliError("-xprop requires tmerge, xmerge or vmerge; config files unsupported")
         elif token in ("-timescale", "--timescale"):
             cfg.timescale = _parse_timescale(next_value(token))
         elif token.startswith(("--timescale=", "-timescale=")):
@@ -393,12 +420,17 @@ def compilation_options(cfg: CliConfig) -> CompilationOptions:
 
 def kernel_options(cfg: CliConfig) -> dict:
     options: dict = {"seed": cfg.seed, "plusargs": set(cfg.plusargs),
+                     "xprop": cfg.xprop,
+                     "sdc_files": list(cfg.sdc_files),
                      "dpi_libraries": list(cfg.dpi_libraries),
                      "coverage_modes": sorted(cfg.coverage_modes)}
     if cfg.vcd:
         options["vcd"] = cfg.vcd
     if cfg.max_time is not None:
         options["max_time"] = cfg.max_time
+    if cfg.save_state:
+        options["save_state"] = cfg.save_state
+        options["save_state_snapshot"] = snapshot_data(cfg)
     return options
 
 
@@ -419,7 +451,11 @@ def report_diagnostics(bag: DiagnosticBag, stream: TextIO) -> None:
 def compile_design(cfg: CliConfig, stream: TextIO):
     diag = DiagnosticBag()
     try:
-        return compile_sources(compilation_options(cfg), diag)
+        compilation = compile_sources(compilation_options(cfg), diag)
+        if cfg.sdc_files:
+            from .sdc import read_clocks
+            read_clocks(cfg.sdc_files, compilation.design)
+        return compilation
     except Exception as exc:
         report_diagnostics(diag, stream)
         if not diag.has_errors():
@@ -431,6 +467,20 @@ def simulate(cfg: CliConfig, stream: TextIO) -> int:
     if cfg.vcd and Path(cfg.vcd).suffix.lower() in (".vpd", ".fsdb", ".fst"):
         stream.write("error: native VPD/FSDB/FST dump output is not implemented; use a .vcd path\n")
         return 2
+    checkpoint = None
+    if cfg.restore_state:
+        from .state import StateError, read_state
+
+        try:
+            checkpoint = read_state(cfg.restore_state)
+            replay_cfg = config_from_snapshot_data(checkpoint["snapshot"])
+        except (CliError, StateError) as exc:
+            stream.write(f"error: {exc}\n")
+            return 2
+        replay_cfg.log = cfg.log
+        replay_cfg.output = cfg.output
+        replay_cfg.save_state = cfg.save_state
+        cfg = replay_cfg
     compilation = compile_design(cfg, stream)
     if compilation is None:
         return 1
@@ -440,7 +490,34 @@ def simulate(cfg: CliConfig, stream: TextIO) -> int:
     except ValueError as exc:
         stream.write(f"error: {exc}\n")
         return 1
-    code = kernel.run()
+    if checkpoint is None:
+        code = kernel.run()
+    else:
+        from .state import StateError, verify_state
+
+        try:
+            while kernel.advance(until_fs=checkpoint["time_fs"]):
+                pass
+            if kernel.exit_code or kernel.finish_requested:
+                raise StateError("checkpoint time was not reached cleanly")
+            verify_state(kernel, checkpoint)
+        except (RuntimeError, StateError) as exc:
+            kernel.close()
+            stream.write(f"error: {exc}\n")
+            return 1
+        stream.write(f"checkpoint: replayed and verified {checkpoint['time_fs']} fs\n")
+        kernel.finished = False
+        kernel.finish_requested = False
+        kernel.max_time_fs = None
+        code = kernel.run()
+    if cfg.save_state and kernel.saved_state is not None:
+        from .state import write_state
+
+        try:
+            write_state(cfg.save_state, kernel.saved_state)
+        except OSError as exc:
+            stream.write(f"error: cannot write checkpoint {cfg.save_state!r}: {exc}\n")
+            return 1
     if kernel.functional_coverage.groups:
         try:
             kernel.functional_coverage.write("functional_coverage.svstudio.json")
@@ -502,8 +579,14 @@ def apply_ucli_script(cfg: CliConfig, script: str | Path) -> None:
 def run_with_gui(cfg: CliConfig, stream: TextIO) -> int:
     """Launch the native debugger before simulation, or run in batch mode."""
     if cfg.gui:
+        if cfg.xprop != "vmerge":
+            stream.write("error: xprop with the interactive debugger is not implemented\n")
+            return 2
         if cfg.coverage_modes:
             stream.write("error: coverage database writing from the interactive debugger is not implemented\n")
+            return 2
+        if cfg.save_state or cfg.restore_state:
+            stream.write("error: replay checkpoints require the batch source kernel\n")
             return 2
         compilation = compile_design(cfg, stream)
         if compilation is None:
@@ -542,17 +625,15 @@ def snapshot_data(cfg: CliConfig) -> dict:
             "dpi_libraries": [str(Path(path).resolve()) for path in cfg.dpi_libraries],
             "coverage_modes": sorted(cfg.coverage_modes),
             "coverage_db": cfg.coverage_db,
+            "xprop": cfg.xprop,
+            "sdc_files": [str(Path(path).resolve()) for path in cfg.sdc_files],
         },
     }
 
 
-def config_from_snapshot(snapshot_path: Path) -> CliConfig:
-    try:
-        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise CliError(f"cannot read snapshot {snapshot_path}: {exc}") from exc
+def config_from_snapshot_data(data: dict) -> CliConfig:
     if data.get("format") != 1:
-        raise CliError(f"unsupported snapshot format in {snapshot_path}")
+        raise CliError("unsupported snapshot format")
     compile_data = data.get("compile", {})
     run_data = data.get("run", {})
     cfg = CliConfig()
@@ -576,7 +657,22 @@ def config_from_snapshot(snapshot_path: Path) -> CliConfig:
     cfg.dpi_libraries = list(run_data.get("dpi_libraries", []))
     cfg.coverage_modes = set(run_data.get("coverage_modes", []))
     cfg.coverage_db = run_data.get("coverage_db")
+    cfg.xprop = run_data.get("xprop", "vmerge")
+    cfg.sdc_files = list(run_data.get("sdc_files", []))
+    if cfg.xprop not in ("vmerge", "tmerge", "xmerge"):
+        raise CliError(f"unsupported snapshot xprop mode: {cfg.xprop}")
     return cfg
+
+
+def config_from_snapshot(snapshot_path: Path) -> CliConfig:
+    try:
+        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CliError(f"cannot read snapshot {snapshot_path}: {exc}") from exc
+    try:
+        return config_from_snapshot_data(data)
+    except CliError as exc:
+        raise CliError(f"{snapshot_path}: {exc}") from exc
 
 
 def write_simulator(cfg: CliConfig, snapshot_path: Path) -> Path:
@@ -616,6 +712,16 @@ def write_simulator(cfg: CliConfig, snapshot_path: Path) -> Path:
 def native_main(cfg: CliConfig, run: bool = False) -> int:
     """Compile the checked subset directly into an object and native binary."""
     from .native import NativeError, build_native
+
+    if cfg.sdc_files:
+        sys.stderr.write("native: SDC clock checks require the source kernel\n")
+        return 2
+    if cfg.save_state or cfg.restore_state:
+        sys.stderr.write("native: replay checkpoints require the source kernel\n")
+        return 2
+    if cfg.xprop != "vmerge":
+        sys.stderr.write("native: xprop requires the source kernel\n")
+        return 2
 
     if cfg.coverage_modes:
         sys.stderr.write("native: coverage instrumentation is supported only in the source kernel\n")
@@ -689,7 +795,10 @@ def vcs_main(argv: Iterable[str] | None = None) -> int:
             stack.callback(stream.close)  # type: ignore[attr-defined]
         diagnostics = DiagnosticBag()
         try:
-            compile_sources(compilation_options(cfg), diagnostics)
+            compilation = compile_sources(compilation_options(cfg), diagnostics)
+            if cfg.sdc_files:
+                from .sdc import read_clocks
+                read_clocks(cfg.sdc_files, compilation.design)
         except Exception as exc:
             report_diagnostics(diagnostics, stream)
             if not diagnostics.has_errors():
@@ -718,11 +827,30 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
         if runtime.files:
             # simv takes no source files; treat them as a usage mistake.
             raise CliError(f"unexpected argument: {runtime.files[0]}")
-        snapshot_path = Path(snapshot or runtime.snapshot or ("simv" + SNAPSHOT_SUFFIX))
-        cfg = config_from_snapshot(snapshot_path.resolve())
-        cfg.log = runtime.log
-        cfg.output = runtime.output
+        if runtime.restore_state:
+            allowed = CliConfig()
+            allowed.restore_state = runtime.restore_state
+            allowed.save_state = runtime.save_state
+            allowed.log = runtime.log
+            allowed.output = runtime.output
+            if runtime != allowed:
+                raise CliError("--restore-state uses the embedded snapshot and cannot be combined "
+                               "with other runtime options")
+            cfg = CliConfig()
+            cfg.restore_state = runtime.restore_state
+            cfg.save_state = runtime.save_state
+            cfg.log = runtime.log
+            cfg.output = runtime.output
+        else:
+            snapshot_path = Path(snapshot or runtime.snapshot or ("simv" + SNAPSHOT_SUFFIX))
+            cfg = config_from_snapshot(snapshot_path.resolve())
+            cfg.log = runtime.log
+            cfg.output = runtime.output
         # Runtime options override the values captured at compile time.
+        if runtime.xprop_explicit:
+            cfg.xprop = runtime.xprop
+        if runtime.sdc_files:
+            cfg.sdc_files = runtime.sdc_files
         if runtime.vcd:
             cfg.vcd = runtime.vcd
         if runtime.max_time is not None:
@@ -767,7 +895,12 @@ def run_main(argv: Iterable[str] | None = None) -> int:
         sys.stdout.write(f"sv_studio {__version__}\n")
         return 0
     cfg.files = [path for path in cfg.files if path not in ("--help-requested", "--version-requested")]
-    if not cfg.files:
+    if cfg.restore_state:
+        if cfg.files:
+            sys.stderr.write("svstudio: --restore-state uses the embedded snapshot; omit source files\n")
+            return 2
+        cfg.files = ["--restore-state-requested"]
+    elif not cfg.files:
         sys.stderr.write("svstudio: no source files given\n")
         return 2
     if cfg.native:
@@ -820,6 +953,9 @@ def main(argv: Iterable[str] | None = None) -> int:
         sys.stdout.write(HELP)
         return 0
     command = args[0]
+    if command == "benchmark":
+        from .benchmark import main as benchmark_main
+        return benchmark_main(args[1:])
     if command == "coverage-merge":
         from .coverage import merge_databases
         if len(args) < 4:
