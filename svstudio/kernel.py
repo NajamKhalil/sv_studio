@@ -242,6 +242,10 @@ class Kernel:
         if self.options.get("sdc_files"):
             from .sdc import ClockMonitor, read_clocks
             self.sdc_monitor = ClockMonitor(read_clocks(self.options["sdc_files"], design))
+        self.power_monitor = None
+        if self.options.get("upf_files"):
+            from .power import PowerMonitor, read_power_intent
+            self.power_monitor = PowerMonitor(read_power_intent(self.options["upf_files"], design))
         self.time_unit_fs = getattr(design, "time_unit_multiplier", 1) * TIME_UNIT_FS[design.time_unit]
         self.max_time_fs = int(self.options.get("max_time", 0) * self.time_unit_fs) if self.options.get("max_time") else None
         self.rng = random.Random(self.options.get("seed", 1))
@@ -311,6 +315,8 @@ class Kernel:
             self.vcd = VCDWriter(self.options["vcd"], self.design, self.time_unit_fs)
             self.vcd.dump_header()
             self.vcd.dump_values(0, self.design.all_signals)
+        if self.power_monitor is not None:
+            self.power_monitor.initialize(self)
         for process in list(self.processes):
             if process.region == "reactive":
                 self.reactive.append(process.start)
@@ -418,6 +424,8 @@ class Kernel:
             self.vcd = None
         if self.sdc_monitor is not None:
             self.sdc_monitor.report(self.stdout)
+        if self.power_monitor is not None:
+            self.power_monitor.report(self.stdout)
 
     def settle(self) -> None:
         while self.postponed:

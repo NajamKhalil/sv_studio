@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-22.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,41 @@ Last updated: 2026-12-21.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-22: bounded UPF-inspired low-power subset
+
+- Added `--upf FILE` (repeatable) in `svstudio/power.py` with CLI, kernel, signal
+  and snapshot wiring. Strictly parses `create_power_domain` and
+  `set_domain_supply_net`, binding `-elements` to existing instance subtrees or
+  signals and validating scalar supply nets; no Tcl evaluation.
+- Runtime collapses a domain (forces controlled signals to X) when primary power
+  is known `0` or primary ground is known `1`; powers it back on when power is
+  `1` with unspecified or known `0` ground, releasing only monitor-installed
+  forces. Unknown supplies retain the previous state; explicit user forces and
+  overlapping-domain collapses are preserved. Reports final `ON`/`OFF`/`UNKNOWN`
+  domain state at close. UPF paths persist in `vcs`/`simv` snapshots and can be
+  replaced at runtime; GUI and native flows reject `--upf`.
+- Seven focused regressions (`tests/test_upf.py`) verify collapse/restore,
+  hierarchical subtree and ground-driven collapse, unknown supply, explicit
+  force preservation, snapshot/runtime override, malformed intent rejection and
+  GUI/native rejection. Full suite: **248 tests run, 5 skipped, no failures**.
+- Matrix and audit mark UPF/native low power **Partial**. This is not IEEE 1801
+  or VCS native low-power parity: no UPF library/scope binding, supply networks,
+  switches, isolation, retention, level shifters, power-state tables or
+  state-dependent corruption; no licensed VCS differential runs. See
+  `docs/LOW_POWER.md`.
+- Standalone rebuild and frozen smoke test passed: `scripts/build_windows.ps1`
+  rebuilt the portable Windows distribution (SHA256
+  `064E2C9125E2CE6762F3267799410BE9243F19EF629FCF2D737F3B7166FA0874`;
+  no ISCC.exe was available, so no new setup executable was produced). The
+  extracted app ran outside the checkout with Python removed from PATH:
+  `--version`, `--upf` collapse/restore/report, `-xprop=tmerge`, `--sdc`
+  checked periods, `--save-state`/`--restore-state` and `benchmark`
+  (`frozen: true`) all passed.
+- Next: rebuild the Windows setup executable when ISCC.exe is available and rerun
+  `scripts/verify_installer.ps1`. For real UPF parity, select an IEEE 1801/VCS
+  release and obtain reference intent fixtures covering isolation/retention/
+  level shifters before extending semantics.
 
 ### 2026-12-21: deterministic replay checkpoint subset
 
@@ -36,10 +71,17 @@ Last updated: 2026-12-21.
 - Full suite: 241 tests run, 5 skipped, no failures. Five focused checkpoint
   regressions passed. Status regeneration and `--check` passed after metadata
   updates.
-- Next: rebuild/smoke-test the standalone installer (checkpoint, benchmark,
-  Xprop and SDC options are source-tested only). For true VCS save/restore,
-  obtain a named release's checkpoint format/semantics and process-state
-  serialization requirements before making parity claims.
+- Standalone rebuild and frozen smoke test passed: `scripts/build_windows.ps1`
+  rebuilt the portable Windows distribution (SHA256
+  `9582BAC835AF8271479B13D55963DA371A24210F3FC1E1E940479B47CC39D72A`;
+  no ISCC.exe was available, so no new setup executable was produced). The
+  extracted app ran outside the checkout with Python removed from PATH:
+  `--version`, SDC checking, checkpoint save/replay/continue, benchmark
+  (frozen report with `frozen: true`) and `-xprop=tmerge` all passed.
+- Next: rebuild the setup executable when ISCC.exe is available and rerun the
+  installer/uninstall lifecycle script. For true VCS save/restore, obtain a
+  named release's checkpoint format/semantics and process-state serialization
+  requirements before making parity claims.
 
 ### 2026-12-21: bounded Xprop and SDC clock-check subsets
 

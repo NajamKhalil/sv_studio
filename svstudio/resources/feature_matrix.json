@@ -343,8 +343,8 @@
         },
         {
           "name": "UPF / native low-power simulation",
-          "status": "missing",
-          "note": "No UPF parser or power-state runtime. Needs a selected UPF/IEEE 1801 revision, design binding, supply/domain networks, isolation/retention/level-shifter semantics, power-state events, corruption behavior and reference regressions; no fixtures or licensed VCS run are available."
+          "status": "partial",
+          "note": "Strict UPF-inspired subset via --upf FILE (repeatable; snapshot retains paths, GUI/native reject). Parses create_power_domain NAME [-elements {instance_or_signal_path ...}] and set_domain_supply_net NAME -primary_power_net SIGNAL [-primary_ground_net SIGNAL] without Tcl evaluation. Known supply-off (power==0 or ground==1) forces controlled signals to X; known power-on releases monitor-installed forces while preserving explicit user forces and overlapping-domain collapses; unknown supplies retain the previous state. Source-located errors reject unsupported commands/options/elements/supply nets. Not IEEE 1801 or VCS native low power: no UPF library/scope binding, supply networks, switches, isolation, retention, level shifters, power-state tables, state-dependent corruption, or reference regressions. See docs/LOW_POWER.md and tests/test_upf.py."
         },
         {
           "name": "Multicore / HyperSim-equivalent execution",

@@ -1,7 +1,8 @@
 # Bounded advanced-runtime subsets
 
-This document records what was actually implemented for two requested advanced
+This document records what was actually implemented for requested advanced
 runtime areas. These are narrow native subsets, not VCS parity or static timing.
+The separate `--upf` low-power subset is documented in `docs/LOW_POWER.md`.
 
 ## `-xprop[=tmerge|xmerge|vmerge]`
 

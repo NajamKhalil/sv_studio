@@ -124,6 +124,8 @@ class Signal:
             self.last_change_fs = self.kernel.now
             if self.kernel.sdc_monitor is not None:
                 self.kernel.sdc_monitor.observe(self, self.previous_value, self.value, self.kernel)
+            if getattr(self.kernel, "power_monitor", None) is not None:
+                self.kernel.power_monitor.observe(self, self.kernel)
             if self.kernel.coverage is not None:
                 self.kernel.coverage.change(self, self.previous_value, self.value)
         for callback in list(self.listeners):

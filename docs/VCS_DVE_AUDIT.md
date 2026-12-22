@@ -267,7 +267,7 @@ Status meanings:
 | Coverage / library / Xprop CLI flags | Partial | Bounded `-cm line+tgl` and `-xprop` handlers are implemented; `cond`/`branch`/`FSM`/`assert` coverage modes are rejected, and there is no VCS coverage DB/library management, `-xprop` config files or native Xprop. See `docs/COVERAGE.md` and `docs/ADVANCED_RUNTIME.md`. |
 | PSL/OVL/OpenVera compatibility | Missing/unverified | No dedicated engines; `-ntb` ignored |
 | Xprop and race-elimination modes | Partial | `-xprop[=tmerge|xmerge|vmerge]` merges unknown-condition blocking-assignment branches in a checked shadow-state subset without speculative side effects; unsupported branches fail before mutation. No case/edge/net/array/race-region modes and no native backend. See `docs/ADVANCED_RUNTIME.md`. |
-| UPF/native low-power simulation | Missing | No power-intent parser or power-state runtime |
+| UPF/native low-power simulation | Partial | `--upf` strictly interprets a bounded `create_power_domain` / `set_domain_supply_net` subset bound to existing instances/signals, forcing controlled signals to X on known supply-off and releasing monitor forces on power-on; snapshots retain paths and GUI/native reject it. No IEEE 1801 UPF library/scopes, supply networks, isolation, retention, level shifters, power-state tables or VCS interoperability. See `docs/LOW_POWER.md`. |
 | Multicore/FGP/HyperSim-equivalent execution | Missing | Single Python event loop |
 | Dynamic test loading/reconfiguration/precompiled IP | Missing | No loadable compiled design/test infrastructure |
 | Save/restore / DPO / ICO optimizations | Partial | Deterministic replay checkpoints verify state before continuing; not VCS state checkpointing and no process serialization. No DPO/ICO optimization passes; native partitions are build-only caches. See `docs/SAVE_RESTORE.md` and `docs/PERFORMANCE.md`. |
@@ -321,6 +321,16 @@ RNG state, then continues. This is not VCS state checkpointing: suspended
 process state is not serialized, `$save`/`$restore`/`$checkpoint` remain
 diagnosed, and DPO/ICO optimizations are not implemented. Full-suite evidence
 after this addition is 241 tests run, 5 skipped. See `docs/SAVE_RESTORE.md`.
+
+2026-12-22 low-power milestone: `--upf` strictly parses a bounded UPF-inspired
+power-domain collapse/restore subset with source-located diagnostics, snapshot
+persistence and seven focused regressions. Full-suite evidence is 248 tests run,
+5 skipped; a rebuilt portable Windows distribution (SHA256
+`064E2C9125E2CE6762F3267799410BE9243F19EF629FCF2D737F3B7166FA0874`) passed a
+frozen smoke test outside the checkout with Python removed from PATH. This is
+not IEEE 1801 or VCS native low-power parity; isolation, retention, level
+shifters, power-state tables and supply networks remain missing. No setup
+executable was built (ISCC.exe unavailable). See `docs/LOW_POWER.md`.
 
 2026-12-21 bounded advanced-runtime milestone: `-xprop` now implements a
 checked conditional X-propagation subset over shadow state; ambiguous

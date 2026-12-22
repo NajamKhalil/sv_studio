@@ -73,6 +73,7 @@ Compile options:
 Runtime options:
   -xprop[=tmerge|xmerge|vmerge]  Conditional X propagation (checked blocking subset)
   --sdc <file>             Check SDC create_clock periods (nanoseconds; subset)
+  --upf <file>             Apply a strict low-power UPF subset (not IEEE 1801)
   --save-state <file>      Write a deterministic replay checkpoint after the run
   --restore-state <file>   Replay/verify a checkpoint, then continue (source kernel)
   -vcd, --vcd <file>       Write a VCD waveform (alias: -vpd)
@@ -130,6 +131,7 @@ class CliConfig:
     xprop: str = "vmerge"
     xprop_explicit: bool = False
     sdc_files: list[str] = field(default_factory=list)
+    upf_files: list[str] = field(default_factory=list)
     save_state: str | None = None
     restore_state: str | None = None
 
@@ -294,6 +296,10 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.sdc_files.append(next_value(token))
         elif token.startswith("--sdc="):
             cfg.sdc_files.append(token.split("=", 1)[1])
+        elif token == "--upf":
+            cfg.upf_files.append(next_value(token))
+        elif token.startswith("--upf="):
+            cfg.upf_files.append(token.split("=", 1)[1])
         elif token == "--save-state":
             cfg.save_state = next_value(token)
         elif token.startswith("--save-state="):
@@ -422,6 +428,7 @@ def kernel_options(cfg: CliConfig) -> dict:
     options: dict = {"seed": cfg.seed, "plusargs": set(cfg.plusargs),
                      "xprop": cfg.xprop,
                      "sdc_files": list(cfg.sdc_files),
+                     "upf_files": list(cfg.upf_files),
                      "dpi_libraries": list(cfg.dpi_libraries),
                      "coverage_modes": sorted(cfg.coverage_modes)}
     if cfg.vcd:
@@ -455,6 +462,9 @@ def compile_design(cfg: CliConfig, stream: TextIO):
         if cfg.sdc_files:
             from .sdc import read_clocks
             read_clocks(cfg.sdc_files, compilation.design)
+        if cfg.upf_files:
+            from .power import read_power_intent
+            read_power_intent(cfg.upf_files, compilation.design)
         return compilation
     except Exception as exc:
         report_diagnostics(diag, stream)
@@ -588,6 +598,9 @@ def run_with_gui(cfg: CliConfig, stream: TextIO) -> int:
         if cfg.save_state or cfg.restore_state:
             stream.write("error: replay checkpoints require the batch source kernel\n")
             return 2
+        if cfg.upf_files:
+            stream.write("error: UPF low-power checks require the batch source kernel\n")
+            return 2
         compilation = compile_design(cfg, stream)
         if compilation is None:
             return 1
@@ -627,6 +640,7 @@ def snapshot_data(cfg: CliConfig) -> dict:
             "coverage_db": cfg.coverage_db,
             "xprop": cfg.xprop,
             "sdc_files": [str(Path(path).resolve()) for path in cfg.sdc_files],
+            "upf_files": [str(Path(path).resolve()) for path in cfg.upf_files],
         },
     }
 
@@ -659,6 +673,7 @@ def config_from_snapshot_data(data: dict) -> CliConfig:
     cfg.coverage_db = run_data.get("coverage_db")
     cfg.xprop = run_data.get("xprop", "vmerge")
     cfg.sdc_files = list(run_data.get("sdc_files", []))
+    cfg.upf_files = list(run_data.get("upf_files", []))
     if cfg.xprop not in ("vmerge", "tmerge", "xmerge"):
         raise CliError(f"unsupported snapshot xprop mode: {cfg.xprop}")
     return cfg
@@ -715,6 +730,9 @@ def native_main(cfg: CliConfig, run: bool = False) -> int:
 
     if cfg.sdc_files:
         sys.stderr.write("native: SDC clock checks require the source kernel\n")
+        return 2
+    if cfg.upf_files:
+        sys.stderr.write("native: UPF low-power checks require the source kernel\n")
         return 2
     if cfg.save_state or cfg.restore_state:
         sys.stderr.write("native: replay checkpoints require the source kernel\n")
@@ -851,6 +869,8 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
             cfg.xprop = runtime.xprop
         if runtime.sdc_files:
             cfg.sdc_files = runtime.sdc_files
+        if runtime.upf_files:
+            cfg.upf_files = runtime.upf_files
         if runtime.vcd:
             cfg.vcd = runtime.vcd
         if runtime.max_time is not None:
