@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-22.
+Last updated: 2026-12-23.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,36 @@ Last updated: 2026-12-22.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-23: deterministic partitioned simulation subset
+
+- Added `--partitions N` (source kernel, batch mode) in `svstudio/kernel.py` with CLI
+  wiring in `svstudio/cli.py`. Processes are assigned round-robin to `N` partitions;
+  each partition tracks its own active/inactive/reactive/NBA queues and delayed-event
+  heap while all partitions share the global time wheel, signal set and RNG. A master
+  scheduler services partitions in fixed index order at every time step, so a fixed
+  count/seed/inputs is deterministic across runs.
+- This is a bounded multicore-equivalent subset: single-threaded deterministic
+  scheduling, not true parallelism, not race-free, results not asserted identical
+  across different counts. Rejected by `--native`, `--gui` (DVE) and replay-checkpoint
+  flows; retained in `vcs`/`simv` snapshots and overridable at `simv` run time.
+- Six focused regressions (`tests/test_partition.py`) verify finish behavior across
+  counts 1/2/4, count-independent staggered-write results, per-config determinism,
+  positive-integer validation, and native/GUI rejection. Full suite: **254 tests run,
+  5 skipped, no failures**.
+- Matrix and audit mark Multicore/HyperSim-equivalent execution **Partial**. True
+  parallel execution, race elimination, VCS/HyperSim performance/equivalence evidence,
+  true process-state save/restore, DPO/ICO, vendor integrations and commercial-scale
+  capacity remain Missing/Unverified. See `docs/PARTITIONED_SIMULATION.md`.
+- Standalone rebuild and frozen smoke test passed: `scripts/build_windows.ps1`
+  rebuilt the portable Windows distribution (SHA256
+  `804E1E475FEEBECDCE6EEB5CDB829F09B0C09435B8DE72AB53D9E81105990856`;
+  no ISCC.exe was available, so no new setup executable was produced). The
+  extracted app ran outside the checkout with Python removed from PATH:
+  `--partitions 1/2/4` all produced `x=5 y=7`, repeated runs were deterministic,
+  and `--partitions 0` was rejected (exit 2).
+- Next: rebuild the Windows setup executable when ISCC.exe is available and rerun
+  `scripts/verify_installer.ps1`.
 
 ### 2026-12-22: bounded UPF-inspired low-power subset
 

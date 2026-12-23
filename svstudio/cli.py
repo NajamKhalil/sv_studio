@@ -76,6 +76,7 @@ Runtime options:
   --upf <file>             Apply a strict low-power UPF subset (not IEEE 1801)
   --save-state <file>      Write a deterministic replay checkpoint after the run
   --restore-state <file>   Replay/verify a checkpoint, then continue (source kernel)
+  --partitions <n>         Deterministic partitioned simulation lanes (source kernel; batches only)
   -vcd, --vcd <file>       Write a VCD waveform (alias: -vpd)
   -gui[=dve]               Open the native interactive simulation debugger
   -ucli -i <script.tcl>    Apply a minimal UCLI dump script
@@ -134,6 +135,7 @@ class CliConfig:
     upf_files: list[str] = field(default_factory=list)
     save_state: str | None = None
     restore_state: str | None = None
+    partition_count: int = 1
 
 
 class Tee:
@@ -308,6 +310,14 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.restore_state = next_value(token)
         elif token.startswith("--restore-state="):
             cfg.restore_state = token.split("=", 1)[1]
+        elif token == "--partitions":
+            cfg.partition_count = _parse_int(next_value(token), "--partitions")
+            if cfg.partition_count < 1:
+                raise CliError("--partitions must be a positive integer")
+        elif token.startswith("--partitions="):
+            cfg.partition_count = _parse_int(token.split("=", 1)[1], "--partitions")
+            if cfg.partition_count < 1:
+                raise CliError("--partitions must be a positive integer")
         elif token == "-xprop" or token.startswith("-xprop="):
             cfg.xprop_explicit = True
             cfg.xprop = token.split("=", 1)[1] if "=" in token else "tmerge"
@@ -429,6 +439,7 @@ def kernel_options(cfg: CliConfig) -> dict:
                      "xprop": cfg.xprop,
                      "sdc_files": list(cfg.sdc_files),
                      "upf_files": list(cfg.upf_files),
+                     "partition_count": cfg.partition_count,
                      "dpi_libraries": list(cfg.dpi_libraries),
                      "coverage_modes": sorted(cfg.coverage_modes)}
     if cfg.vcd:
@@ -601,6 +612,9 @@ def run_with_gui(cfg: CliConfig, stream: TextIO) -> int:
         if cfg.upf_files:
             stream.write("error: UPF low-power checks require the batch source kernel\n")
             return 2
+        if cfg.partition_count > 1:
+            stream.write("error: partitioned simulation requires the batch source kernel\n")
+            return 2
         compilation = compile_design(cfg, stream)
         if compilation is None:
             return 1
@@ -641,6 +655,7 @@ def snapshot_data(cfg: CliConfig) -> dict:
             "xprop": cfg.xprop,
             "sdc_files": [str(Path(path).resolve()) for path in cfg.sdc_files],
             "upf_files": [str(Path(path).resolve()) for path in cfg.upf_files],
+            "partition_count": cfg.partition_count,
         },
     }
 
@@ -674,6 +689,9 @@ def config_from_snapshot_data(data: dict) -> CliConfig:
     cfg.xprop = run_data.get("xprop", "vmerge")
     cfg.sdc_files = list(run_data.get("sdc_files", []))
     cfg.upf_files = list(run_data.get("upf_files", []))
+    cfg.partition_count = int(run_data.get("partition_count", 1))
+    if cfg.partition_count < 1:
+        cfg.partition_count = 1
     if cfg.xprop not in ("vmerge", "tmerge", "xmerge"):
         raise CliError(f"unsupported snapshot xprop mode: {cfg.xprop}")
     return cfg
@@ -739,6 +757,9 @@ def native_main(cfg: CliConfig, run: bool = False) -> int:
         return 2
     if cfg.xprop != "vmerge":
         sys.stderr.write("native: xprop requires the source kernel\n")
+        return 2
+    if cfg.partition_count > 1:
+        sys.stderr.write("native: partitioned simulation requires the source kernel\n")
         return 2
 
     if cfg.coverage_modes:
@@ -871,6 +892,8 @@ def simv_main(snapshot: str | None = None, argv: Iterable[str] | None = None) ->
             cfg.sdc_files = runtime.sdc_files
         if runtime.upf_files:
             cfg.upf_files = runtime.upf_files
+        if runtime.partition_count != 1:
+            cfg.partition_count = runtime.partition_count
         if runtime.vcd:
             cfg.vcd = runtime.vcd
         if runtime.max_time is not None:

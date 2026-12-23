@@ -25,6 +25,29 @@ TIME_UNIT_FS = {
 }
 
 
+class Partition:
+    """Per-partition event queues for deterministic partitioned simulation.
+
+    Partitions share the global design, signals and time, but each tracks its
+    own active/inactive/reactive/NBA queues and delayed event heap. A master
+    scheduler services partitions in a fixed index order at every time step,
+    so results are deterministic for any partition count given the same seed
+    and inputs. This is single-threaded deterministic scheduling (not true
+    parallel execution) and is offered as a bounded multicore-equivalent
+    subset; see docs/PARTITIONED_SIMULATION.md.
+    """
+
+    def __init__(self, index: int):
+        self.index = index
+        self.active: deque[Callable[[], None]] = deque()
+        self.inactive: deque[Callable[[], None]] = deque()
+        self.reactive: deque[Callable[[], None]] = deque()
+        self.re_inactive: deque[Callable[[], None]] = deque()
+        self.nba: deque[Callable[[], None]] = deque()
+        self.re_nba: deque[Callable[[], None]] = deque()
+        self.delayed: list[tuple[int, int, Callable[[], None], int]] = []
+
+
 class Wait:
     """Base class for process suspension conditions."""
 
@@ -148,6 +171,7 @@ class Process:
         self.finished = False
         self.on_done = on_done
         self.region = region
+        self.partition = None
 
     def complete(self) -> None:
         self.finished = True
@@ -165,10 +189,17 @@ class Process:
             self.wait = None
         previous = self.kernel.current_region
         previous_process = self.kernel.current_process
+        previous_partition = self.kernel.current_partition
         self.kernel.current_process = self
         self.kernel.current_region = self.region
+        if self.kernel.partition_count > 1:
+            self.kernel.current_partition = self.partition
         try:
             resumed = self.generator.send(value)
+            # Suspend while this process's partition is current so that any
+            # delay/event waits it installs are routed to the correct
+            # partition queue rather than the global (single-partition) queue.
+            self.suspend(resumed)
         except StopIteration:
             self.complete()
             return
@@ -179,7 +210,8 @@ class Process:
         finally:
             self.kernel.current_region = previous
             self.kernel.current_process = previous_process
-        self.suspend(resumed)
+            if self.kernel.partition_count > 1:
+                self.kernel.current_partition = previous_partition
 
     def trigger(self, value=None) -> None:
         if self.finished:
@@ -262,25 +294,62 @@ class Kernel:
         self._delta_steps = 0
         self.max_delta_steps = int(self.options.get("max_delta_steps", 200000))
         self.started = False
+        self.partition_count = int(self.options.get("partition_count", 1))
+        if self.partition_count < 1:
+            self.partition_count = 1
+        self.partitions: list = []
+        self.current_partition: Partition | None = None
 
     # ------------------------------------------------------------------ #
     # Scheduling
     # ------------------------------------------------------------------ #
     def schedule_active(self, callback: Callable[[], None]) -> None:
-        self.active.append(callback)
+        if self.partition_count > 1 and self.current_partition is not None:
+            self.current_partition.active.append(callback)
+        else:
+            self.active.append(callback)
 
     def schedule_process(self, region: str, callback: Callable[[], None]) -> None:
-        (self.reactive if region == "reactive" else self.active).append(callback)
+        if self.partition_count > 1 and self.current_partition is not None:
+            target = (
+                self.current_partition.reactive
+                if region == "reactive"
+                else self.current_partition.active
+            )
+        else:
+            target = self.reactive if region == "reactive" else self.active
+        target.append(callback)
 
     def schedule_nba(self, callback: Callable[[], None]) -> None:
-        (self.re_nba if self.current_region == "reactive" else self.nba).append(callback)
+        if self.partition_count > 1 and self.current_partition is not None:
+            target = (
+                self.current_partition.re_nba
+                if self.current_region == "reactive"
+                else self.current_partition.nba
+            )
+        else:
+            target = self.re_nba if self.current_region == "reactive" else self.nba
+        target.append(callback)
 
     def schedule_at(self, when: int, callback: Callable[[], None]) -> None:
-        heapq.heappush(self.delayed, (when, next(self._event_counter), callback))
+        counter = next(self._event_counter)
+        if self.partition_count > 1 and self.current_partition is not None:
+            entry = (when, counter, callback, self.current_partition.index)
+            self.current_partition.delayed.append(entry)
+            heapq.heapify(self.current_partition.delayed)
+        else:
+            heapq.heappush(self.delayed, (when, counter, callback))
 
     def cancel_at(self, callback: Callable[[], None]) -> None:
-        self.delayed = [(t, n, cb) for t, n, cb in self.delayed if cb is not callback]
-        heapq.heapify(self.delayed)
+        if self.partition_count > 1:
+            for part in self.partitions:
+                part.delayed = [
+                    (t, n, cb, pi) for t, n, cb, pi in part.delayed if cb is not callback
+                ]
+                heapq.heapify(part.delayed)
+        else:
+            self.delayed = [(t, n, cb) for t, n, cb in self.delayed if cb is not callback]
+            heapq.heapify(self.delayed)
 
     def delay_to_fs(self, value: Bits | int) -> int:
         ticks = value if isinstance(value, int) else value.to_uint()
@@ -317,11 +386,20 @@ class Kernel:
             self.vcd.dump_values(0, self.design.all_signals)
         if self.power_monitor is not None:
             self.power_monitor.initialize(self)
-        for process in list(self.processes):
-            if process.region == "reactive":
-                self.reactive.append(process.start)
-            else:
-                process.start()
+        if self.partition_count > 1:
+            self.partitions = [Partition(i) for i in range(self.partition_count)]
+            for index, process in enumerate(list(self.processes)):
+                process.partition = self.partitions[index % self.partition_count]
+                part = process.partition
+                (part.reactive if process.region == "reactive" else part.active).append(
+                    process.start
+                )
+        else:
+            for process in list(self.processes):
+                if process.region == "reactive":
+                    self.reactive.append(process.start)
+                else:
+                    process.start()
 
     def record_change(self, signal: Signal) -> None:
         self.changed_signals.add(signal)
@@ -348,6 +426,8 @@ class Kernel:
         if until_fs is not None and until_fs < self.now:
             raise ValueError("cannot run backwards")
         self.start()
+        if self.partition_count > 1:
+            return self._advance_partitioned(until_fs, budget)
         for _ in range(budget):
             if self.debugger is not None and self.debugger.paused:
                 return True
@@ -403,6 +483,118 @@ class Kernel:
                 self.statement_steps = 0
                 callback()
         return True
+
+    # ------------------------------------------------------------------ #
+    # Deterministic partitioned simulation (multicore-equivalent subset)
+    # ------------------------------------------------------------------ #
+    def _advance_partitioned(self, until_fs: int | None = None, budget: int = 10000) -> bool:
+        """Service partitions in fixed index order at every time step.
+
+        Each partition's delta-cycle work is drained before moving to the next
+        partition; time then advances to the earliest delayed event across all
+        partitions. Results are deterministic for any partition count given the
+        same seed and inputs. This is single-threaded deterministic scheduling,
+        not true parallel execution.
+        """
+        for _ in range(budget):
+            if self.debugger is not None and self.debugger.paused:
+                return True
+            if self.finished or self.finish_requested:
+                self.settle()
+                return False
+            any_work = False
+            for part in self.partitions:
+                if self._drain_partition_until_quiescent(part):
+                    any_work = True
+            self.settle()
+            if not any_work:
+                next_time = self._min_partition_delayed_time()
+                if next_time is None:
+                    self.finished = True
+                    return False
+                if self.max_time_fs is not None and next_time > self.max_time_fs:
+                    self.finished = True
+                    return False
+                if until_fs is not None and next_time > until_fs:
+                    self.now = until_fs
+                    return False
+                self.now = next_time
+                self.statement_steps = 0
+                self._fire_due_partitions(next_time)
+        return True
+
+    def _drain_partition_until_quiescent(self, part: Partition) -> bool:
+        """Drain one partition's regions until quiescent at the current time.
+
+        Returns whether any work was performed.
+        """
+        did_work = False
+        local_delta = 0
+        while True:
+            if part.active:
+                local_delta += 1
+                if local_delta > self.max_delta_steps:
+                    self.report_error("delta-cycle limit exceeded; possible zero-delay oscillation")
+                    self.exit_code = 1
+                    self.finished = True
+                    return False
+                part.active.popleft()()
+                did_work = True
+                continue
+            if part.inactive:
+                part.active.extend(part.inactive)
+                part.inactive.clear()
+                did_work = True
+                continue
+            if part.nba:
+                callbacks = list(part.nba)
+                part.nba.clear()
+                for callback in callbacks:
+                    callback()
+                did_work = True
+                continue
+            if part.reactive:
+                local_delta += 1
+                if local_delta > self.max_delta_steps:
+                    self.report_error("delta-cycle limit exceeded; possible reactive oscillation")
+                    self.finished = True
+                    return False
+                part.reactive.popleft()()
+                did_work = True
+                continue
+            if part.re_inactive:
+                part.reactive.extend(part.re_inactive)
+                part.re_inactive.clear()
+                did_work = True
+                continue
+            if part.re_nba:
+                callbacks = list(part.re_nba)
+                part.re_nba.clear()
+                for callback in callbacks:
+                    callback()
+                did_work = True
+                continue
+            break
+        return did_work
+
+    def _min_partition_delayed_time(self) -> int | None:
+        next_time: int | None = None
+        for part in self.partitions:
+            if part.delayed:
+                when = part.delayed[0][0]
+                if next_time is None or when < next_time:
+                    next_time = when
+        return next_time
+
+    def _fire_due_partitions(self, when: int) -> None:
+        for part in self.partitions:
+            due = [entry for entry in part.delayed if entry[0] <= when]
+            remaining = [entry for entry in part.delayed if entry[0] > when]
+            part.delayed = remaining
+            heapq.heapify(part.delayed)
+            for entry in sorted(due, key=lambda e: e[1]):
+                self.current_partition = part
+                entry[2]()
 
     def close(self) -> None:
         """Release waveform resources on completion or debugger shutdown."""

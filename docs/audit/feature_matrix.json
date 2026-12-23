@@ -348,8 +348,8 @@
         },
         {
           "name": "Multicore / HyperSim-equivalent execution",
-          "status": "missing",
-          "note": "Single Python event loop; benchmark workers are isolated sequential measurements, not parallel simulation. Needs a parallel scheduler with deterministic cross-partition synchronization, race-free event ordering, partitioned design fixtures and equivalence/performance evidence against a named reference."
+          "status": "partial",
+          "note": "Bounded deterministic partitioned scheduler via --partitions N (source kernel; batches only; rejected by --native, --gui and checkpoint flows). Processes are assigned round-robin to partitions serviced in fixed index order at each time step; all partitions share one global time wheel, signal set and RNG. Results are deterministic for a fixed count and seed, but different counts may order delta-cycle work differently. Single-threaded, not true parallelism, not race-free, no VCS/HyperSim performance or equivalence evidence. See docs/PARTITIONED_SIMULATION.md and tests/test_partition.py."
         },
         {
           "name": "Save/restore / DPO / ICO optimizations",
