@@ -1,0 +1,30 @@
+Image,Source URL,Description,Width,Height
+01_Menus/File_menu_save_current_view.png,https://blog.csdn.net/Bunny9__/article/details/126711029,File dropdown; original tutorial arrow,800,643
+01_Menus/Simulator_menu_start_continue.png,https://eecs.wsu.edu/~ee434/dhkim/Labs/Synopsys%20basic%20steps.pdf,PDF page 4; Simulator dropdown,1280,996
+01_Menus/Signal_context_add_to_waves.png,https://eecs.wsu.edu/~ee434/dhkim/Labs/Synopsys%20basic%20steps.pdf,PDF page 3; right-click menu and submenu,1280,998
+01_Menus/Signal_context_new_wave_view.png,https://blog.csdn.net/qq_40685445/article/details/126956176,Right-click on signals; original tutorial arrows,750,542
+01_Menus/Waveform_radix_state_name.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Original close-up of waveform radix menu,280,226
+01_Menus/Waveform_edge_search_dropdown.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Original close-up of edge search dropdown,271,142
+01_Menus/Waveform_context_show_schematic.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Original close-up of context menu,200,265
+01_Menus/Waveform_context_set_bus.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Original close-up of Set Bus command,207,118
+02_Dialogs/Simulator_setup.png,https://eecs.wsu.edu/~ee434/dhkim/Labs/Synopsys%20basic%20steps.pdf,PDF page 2; Simulation Setup dialog,1280,994
+02_Dialogs/Open_database.png,https://www.mics.ece.vt.edu/ICDesign/Tutorials/Synopsys/synopsysComile2.html,Figure 3; Open Database dialog,600,614
+03_Views/Waveform_view_interactive.png,https://eecs.wsu.edu/~ee434/dhkim/Labs/Synopsys%20basic%20steps.pdf,PDF page 5; waveform display,1280,993
+03_Views/DVE_main_window.png,https://www.mics.ece.vt.edu/ICDesign/Tutorials/Synopsys/synopsysComile2.html,Figure 2; empty main window,600,615
+03_Views/Hierarchy_and_variables.png,https://www.mics.ece.vt.edu/ICDesign/Tutorials/Synopsys/synopsysComile2.html,Figure 5; hierarchy and variables,600,612
+03_Views/Waveform_zoom_full.png,https://www.mics.ece.vt.edu/ICDesign/Tutorials/Synopsys/synopsysComile2.html,Figure 7; waveform zoomed full,600,372
+03_Views/Waveform_with_assertions.png,https://www.myfpga.cn/zb_users/upload/2022/09/202209121662916896395941.pdf,PDF page 29; waveform and assertion signals,914,620
+03_Views/Source_and_waveform_windows.png,https://www.myfpga.cn/zb_users/upload/2022/09/202209121662916896395941.pdf,PDF page 33; source and waveform windows,862,429
+03_Views/Schematic_signal_connections.png,https://www.myfpga.cn/zb_users/upload/2022/09/202209121662916896395941.pdf,PDF page 31; schematic,775,357
+03_Views/Source_breakpoint.png,https://www.myfpga.cn/zb_users/upload/2022/09/202209121662916896395941.pdf,PDF page 37; source breakpoint,355,151
+03_Views/Assertion_failure_summary.png,https://www.myfpga.cn/zb_users/upload/2022/09/202209121662916896395941.pdf,PDF page 38; assertion view,788,277
+03_Views/DVE_main_window_achronix.png,https://www.achronix.com/sites/default/files/docs/Simulation_User_Guide_UG072_4.pdf,PDF page 61; empty main window,1894,1070
+04_Annotated_Tutorial_References/DVE_overview.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; DVE panes,1400,929
+04_Annotated_Tutorial_References/Edit_search_for_signals_instances.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; search dialog and context menu,579,389
+04_Annotated_Tutorial_References/Signal_groups_menu.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; groups submenu,674,384
+04_Annotated_Tutorial_References/Signal_compare_dialog.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; comparison tool,734,492
+04_Annotated_Tutorial_References/Bus_builder.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; bus builder,584,388
+04_Annotated_Tutorial_References/List_window.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; list view,610,401
+04_Annotated_Tutorial_References/Source_breakpoint_context_menu.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; breakpoint context menu,628,386
+04_Annotated_Tutorial_References/Trace_highlight_menu.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; Trace highlight submenu,532,388
+04_Annotated_Tutorial_References/Trace_follow_signals.png,https://www.cnblogs.com/ICworkman/p/12063802.html,Annotated tutorial image; path tracing,561,385
