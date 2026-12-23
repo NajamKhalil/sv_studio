@@ -454,17 +454,17 @@
         {
           "name": "Native application launch",
           "status": "partial",
-          "note": "Tk windows + packaged runtime, not DVE UI parity."
+          "note": "Native Tk windows with DVE-style classic-gray chrome plus packaged runtime; not full DVE UI parity."
         },
         {
           "name": "DVE menu/toolbar/keybinding/layout parity",
           "status": "partial",
-          "note": "Native working menus in supported Appendix A order, resizable Hierarchy/Data/Source/Console arrangement, active-scope status bar, Wave/Watch views on signal add; based on DVE U-2023.03-SP1 guide. Most menu commands, docking and exact styling remain absent; see docs/DVE_UI_REFERENCE.md."
+          "note": "DVE-style classic-gray native Tk desktop shaped from the supplied screenshot collection: all nine Appendix A menus in order, two compact pixel-icon toolbars, Hierarchy/Variables panes, Source/Wave/Schematic/Assertions/List tabs, Log/History console, status bar, context menus and key bindings. No dockable targeted views, exact icon/theme pixel parity, full keymap or complete menu command coverage; see docs/DVE_UI_REFERENCE.md."
         },
         {
           "name": "Docking / linked views / persisted preferences",
           "status": "partial",
-          "note": "Hierarchy selection updates Data and Source; Wave opens from Data. Native JSON sessions restore window geometry/active view/zoom, but panes do not dock and comprehensive preferences remain absent."
+          "note": "Hierarchy/Variables/Source/Wave/List views stay linked; Open Database opens separate native waveform windows and pane toggles hide/show panes. Native JSON sessions restore window geometry/active view/zoom and Save Current View exports a wave view, but panes do not dock and comprehensive preferences remain absent."
         },
         {
           "name": "Interactive run/pause/time-step/restart",
@@ -489,22 +489,22 @@
         {
           "name": "Hierarchy browser and object list",
           "status": "partial",
-          "note": "Linked hierarchy/Data panes with case-insensitive instance-path/module text filtering and live binary values. No scope type filters or complete DVE object categories."
+          "note": "Linked Hierarchy/Variables panes with instance/module type column, filter, context menu, formatted values/widths and Search for Signals/Instances wildcard/substring/scope-prefix dialog. No regular expressions, full scope categories, memory objects or complete DVE object model."
         },
         {
           "name": "Source view with active-line highlighting",
           "status": "partial",
-          "note": "Shows selected instance source, module declaration and pending procedural statement line at source breakpoints. No call-stack-aware cross navigation or full annotations."
+          "note": "Selected instance source with line-number gutter, syntax coloring, clickable breakpoint gutter, paused procedural statement highlight and context menu. No call-stack-aware cross navigation, source search or full annotations."
         },
         {
           "name": "Interactive expression evaluation / watch",
           "status": "partial",
-          "note": "get <signal> and live Watch tab for selected Data signals, values updated during simulation and preserved on restart. No arbitrary expressions or thread-scoped watch."
+          "note": "get <signal>, live Watch tab for selected signals, and Set Expressions dialog for named virtual boolean/compare expressions over recorded history; values refresh and survive restart. No arbitrary live expression evaluator, DVE expression language or thread-scoped watch."
         },
         {
           "name": "Deposit / force / release controls",
           "status": "partial",
-          "note": "Native debugger deposit variable, force/release signal controls update the live kernel; HDL assignment supersedes deposit. No full VCS net strength/timing semantics or conditional force. See docs/DVE_CONTROLS.md."
+          "note": "Console and Force/Deposit/Release dialogs/context menus update the live kernel; HDL assignment supersedes deposit. No full VCS net strength/timing semantics or conditional force. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "DVE Tcl command language / session scripts",
@@ -514,17 +514,17 @@
         {
           "name": "Save/load sessions, layouts, signal groups",
           "status": "partial",
-          "note": "Native JSON session save/load persists signal groups, watches, waves, zoom, active view/scope, window geometry and breakpoints. No VCS/DVE session file interchange or simulation-state save. See docs/DVE_CONTROLS.md."
+          "note": "Native JSON session save/load persists signal groups, watches, waves, zoom, active view/scope, window geometry and breakpoints; Save Current View exports time/signals/markers/radices/groups/virtual waves. No VCS/DVE session file interchange or simulation-state save. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "Live waveform drawing",
           "status": "partial",
-          "note": "Canvas segments from signal history; scope signal selection, horizontal zoom/scroll and time cursor. No native VPD or DVE waveform parity."
+          "note": "DVE-style Name/Value wave table with Group1/New Group rows and black canvas drawing green scalar traces, gray/cyan buses and red X/Z regions from recorded history; zoom/scroll/cursor/markers. No native VPD or full DVE waveform feature parity."
         },
         {
           "name": "Post-process VCD zoom/scroll/cursor",
           "status": "partial",
-          "note": "Native VCD viewer supports zoom, cursor, two markers and delta, edge/value search, integral radices. No DVE waveform parity. See docs/WAVE_CONTROLS.md."
+          "note": "DVE-style native VCD viewer with menus/toolbars, Signals Name/Value tree, black waveform canvas, zoom/fit, cursor, two markers/delta, edge/value search and integral radices. No full DVE waveform parity or VPD database support. See docs/WAVE_CONTROLS.md."
         },
         {
           "name": "Multiple markers / deltas / search",
@@ -539,22 +539,22 @@
         {
           "name": "X/Z rendering and delta/glitch views",
           "status": "partial",
-          "note": "Z drawn low; same-tick history collapsed."
+          "note": "Unknown scalar levels and red X/Z bus regions render on black waveform canvases; same-tick history collapsed and no separate delta/glitch view."
         },
         {
           "name": "Bus expansion / virtual signals / expressions",
           "status": "partial",
-          "note": "Live native debugger supports bus bit expansion, explicit [msb:lsb] slice rows and named virtual expression rows (~ & | ^ == !=, signal refs/slices) over recorded history; saved in native JSON sessions. No VCD-viewer expressions, no DVE syntax/virtual-bus editing, no analog/transactions. See docs/WAVE_CONTROLS.md."
+          "note": "Live native debugger supports bus bit expansion, explicit [msb:lsb] slice rows and named virtual expression rows (~ & | ^ == !=, signal refs/slices) over recorded history through Set Bus/Set Expressions dialogs; saved in native JSON sessions. No VCD-viewer expressions, no DVE syntax/virtual-bus editing, no analog/transactions. See docs/WAVE_CONTROLS.md."
         },
         {
           "name": "Waveform grouping / reordering / save lists",
           "status": "partial",
-          "note": "Named native signal groups and selected waveform paths are saved/loaded in native JSON sessions. No DVE signal-group format, reordering or virtual wave operations. See docs/DVE_CONTROLS.md."
+          "note": "Named native signal groups with Signal Groups/Create Group/Add to Groups dialogs, wave-table Group1 grouping and JSON persistence. No drag reordering, DVE interchange format or full virtual wave operations. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "Waveform comparison / difference reports",
           "status": "partial",
-          "note": "Native VCD-only compare engine reports value/width/missing-signal differences by sampled time (`svstudio wave-compare`, VCD viewer Compare...). Not VCS VPD compare, no FSDB/FST/transaction/analog compare, no timing tolerance, rename mapping or diff overlay. See docs/WAVE_COMPARE.md."
+          "note": "Native VCD-only compare engine reports value/width/missing-signal differences by sampled time (`svstudio wave-compare`, debugger and VCD viewer Compare... dialogs). Not VCS VPD compare, no FSDB/FST/transaction/analog compare, no timing tolerance, rename mapping or diff overlay. See docs/WAVE_COMPARE.md."
         },
         {
           "name": "VPD native read/write / live tracking",
@@ -579,7 +579,7 @@
         {
           "name": "List / value history window",
           "status": "partial",
-          "note": "Native VCD viewer Value history opens a scrollable time/signal/raw-value table for selected signals, retaining same-tick records. No live list, pagination, synchronized cursor, editing or DVE list-window parity."
+          "note": "Live List tab displays selected signals' recorded transitions and VCD viewer Value history opens a styled time/signal/raw-value table retaining same-tick records. No pagination, synchronized cursor, editing or DVE list-window parity."
         },
         {
           "name": "Memory / MDA window and editor",
@@ -588,18 +588,18 @@
         },
         {
           "name": "Design / path schematics, fanin/fanout",
-          "status": "missing",
-          "note": "No connectivity renderer."
+          "status": "partial",
+          "note": "Bounded native Schematic tab renders instance hierarchy boxes and probed signal values with clickable scope selection; no real net/path connectivity extraction or fanin/fanout schematic."
         },
         {
           "name": "Drivers / loads and X-cause tracing",
-          "status": "missing",
-          "note": "No tracing engine."
+          "status": "partial",
+          "note": "Trace Drivers/Loads/Value Change scans module continuous assigns, procedural assignments/force statements and reports conservative signal references in a native dialog; no full X-cause tracing, port/call/struct/memory alias resolution or VCS-grade trace semantics."
         },
         {
           "name": "Assertion browser / attempt trace",
-          "status": "missing",
-          "note": "Text messages only."
+          "status": "partial",
+          "note": "Native Assertions tab summarizes assertion counters and parsed failure records plus log messages; no per-attempt browser, waveform attempt trace or source/antecedent debug."
         },
         {
           "name": "Testbench object / thread debugging",
@@ -619,7 +619,7 @@
         {
           "name": "Help / documentation integration",
           "status": "partial",
-          "note": "CLI help + external Markdown."
+          "note": "CLI help, external Markdown and native Help Contents/About dialogs for the supported DVE-style desktop subset."
         }
       ]
     }

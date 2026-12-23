@@ -191,7 +191,7 @@ identified separately.
 | A13 / P1 | CLI option meaning conflicts | **Static:** VCS `-P` means PLI table, but here means parameter assignment; `-f` and `-F` are identical; legacy runtime `-s` is parsed as a top-module option needing an argument. R1/R2 versus `cli.py:parse_options`. |
 | A14 / P1 | Post-processing does not preserve writer hierarchy/precision | **Static:** `vcd.py:24–29` emits a synthetic `top` and flattens names; time is truncated to 1 ps at line 49. The newer VCD reader cannot recover information the writer discarded. |
 | A15 / P1 | Runtime failure exit status is unreliable | **Static:** `Process.step` catches failures and `Kernel.report_error` records them without setting a nonzero exit status; batch `--assert-exit` only addresses assertion failures. |
-| A16 / P2 | Native desktop is not a DVE UI replica | **Current:** basic source/line/signal/time stops and JSON session persistence exist; schematics, driver tracing, memory window, DVE Tcl APIs, full layout/preferences and visual parity remain missing. See `desktop.py`. |
+| A16 / P2 | Native desktop is not a DVE UI replica | **Current:** DVE-style classic-gray native Tk layout now has the nine Appendix A menus, two compact icon toolbars, Hierarchy/Variables panes, Source/Wave/Schematic/Assertions/List tabs, Log/History console, dialogs and context menus, plus bounded schematic/probe view and conservative assign-based driver/load tracing. Memory window, full X-cause tracing, DVE Tcl APIs, dockable targeted views/preferences, VPD/FSDB and exact visual/pixel parity remain missing. See `desktop.py` and `docs/DVE_UI_REFERENCE.md`. |
 
 P0 = fix before relying on simulation results or debugger responsiveness.
 P1 = fundamental compatibility blocker. P2 = missing workflow/UI capabilities.
@@ -279,32 +279,32 @@ Status meanings:
 
 | Feature | Status | Evidence |
 | --- | --- | --- |
-| Native application launch | Partial | Real Tk windows, packaged runtime; not DVE interface parity |
-| DVE menu/toolbar/keybinding/layout parity | Missing | Small custom toolbar and split panes |
-| Docking, multiple linked views and persistent preferences | Partial | JSON sessions restore window geometry and active view; docking and comprehensive preferences missing |
+| Native application launch | Partial | Real Tk windows and packaged runtime with DVE-style classic-gray desktop chrome; not full DVE interface parity |
+| DVE menu/toolbar/keybinding/layout parity | Partial | Nine menus in Appendix A order, two compact pixel-icon toolbars, Hierarchy/Variables/Source/Wave/Schematic/Assertions/List panes, console tabs and status bar shaped from the supplied DVE screenshots; no dockable views, exact themes/icons, full keymap or complete menu command set |
+| Docking, multiple linked views and persistent preferences | Partial | Linked hierarchy/variables/source/wave views, child VCD windows, JSON sessions restore window geometry and active view and save current wave view; docking, drag/drop and comprehensive preferences missing |
 | Interactive simulation control | Partial | Run/pause/time-step/restart; A07 robustness issue |
 | Absolute/relative time controls with units | Partial | Integer design-unit stepping only |
 | Source-level step/next/finish/call-stack navigation | Partial | Native Tk debugger Step Source/F11 pauses before the next procedural AST statement and highlights its line; next/finish and call stack missing. See `docs/DEBUG_BREAKPOINTS.md`. |
 | Line/signal/time/task/assertion/conditional breakpoints | Partial | Native debugger line, signal-change and time breakpoints pause/resume the kernel; task/assertion/conditional breakpoints missing. See `docs/DEBUG_BREAKPOINTS.md`. |
-| Hierarchy browser and signal/object list | Partial | Basic instance tree and binary values; no full object model |
-| Source view with active line, search and annotations | Partial | Selected module source and paused statement line highlighted; no full search/cross-navigation |
-| Interactive expression evaluation/watch lists | Missing/partial | `get` resolves a signal path only |
-| Deposit/force/release controls | Partial | Console drives live kernel variables/signals; no full VCS force timing/strength. See `docs/DVE_CONTROLS.md`. |
+| Hierarchy browser and signal/object list | Partial | Hierarchy tree with module type column, filter, context menu and Search for Signals/Instances dialog; Variables pane shows formatted values and widths; List tab shows live recorded rows. No full DVE object categories, regex/type filters or memory editor |
+| Source view with active line, search and annotations | Partial | Line-number gutter, clickable breakpoints, paused statement line highlight, syntax coloring and source context menu; no full search/cross-navigation or call stack |
+| Interactive expression evaluation/watch lists | Missing/partial | `get` resolves a signal path only; virtual wave expressions are recorded-history waveforms, not an interactive expression evaluator |
+| Deposit/force/release controls | Partial | Console and Force/Deposit/Release dialogs/context menus drive live kernel variables/signals; no full VCS force timing/strength. See `docs/DVE_CONTROLS.md`. |
 | Native DVE Tcl command language/session scripts | Partial | Tcl-list-style arguments and bounded source scripts for native commands; no Tcl evaluation or DVE Tcl APIs; `dve -session` still rejected. See `docs/DVE_CONTROLS.md`. |
 | Save/load session/layout/signal groups | Partial | Native JSON persists groups, watches, waves, zoom, view/scope, geometry and breakpoints, not DVE files or simulator state. See `docs/DVE_CONTROLS.md`. |
-| Basic live waveform drawing | Partial | Canvas segments from signal history; redraws every selected transition |
-| Post-process waveform zoom/scroll/cursor | Partial | VCD viewer implements these; not equivalent to full live-view tooling |
+| Basic live waveform drawing | Partial | Black DVE-style canvas with green scalar traces, gray/cyan buses and red X/Z regions, Name/Value wave table and Group1/New Group rows; redraws selected history; no VPD or complete waveform tooling |
+| Post-process waveform zoom/scroll/cursor | Partial | DVE-style VCD viewer with menus/toolbars, Signals Name/Value tree, black canvas traces, zoom/fit, cursor, markers and value history; not equivalent to full live-view/DVE tooling |
 | Multiple markers/deltas/edge search/value search | Partial | Native live and VCD windows have A/B markers, signed delta, forward edge/value searches; no glitch/expression search and live same-tick changes collapse. See `docs/WAVE_CONTROLS.md`. |
 | Radix, signed/enum/ASCII/analog display controls | Partial | Integral binary/hex/octal/unsigned/signed with X/Z preservation; enum-name, ASCII and analog/real plotting missing. See `docs/WAVE_CONTROLS.md`. |
 | X/Z rendering fidelity and delta/glitch views | Broken/partial | Scalar Z drawn as low; same-timestamp history collapsed; no glitch view |
-| Bus expansion/virtual signals/expressions | Partial | Live native debugger has basic bus expansion, explicit bit slices and named virtual boolean/compare expressions over recorded history; no DVE expression language, no VCD-viewer expressions, no transactions/analog. See `docs/WAVE_CONTROLS.md`. |
-| Waveform grouping/reordering/save lists | Partial | Named signal groups and wave selections persist in native JSON; reordering and DVE interchange missing |
-| Waveform comparisons and difference reports | Partial | Native VCD-only compare engine reports sampled value/width/missing-signal differences (`svstudio wave-compare`, VCD viewer Compare...). Not VCS VPD compare, no FSDB/FST/analog/transaction compare, no tolerance/rename mapping/diff overlay. See `docs/WAVE_COMPARE.md`. |
+| Bus expansion/virtual signals/expressions | Partial | Live native debugger has bus expansion, bit slices and named virtual boolean/compare expressions over recorded history with Set Bus/Set Expressions dialogs; no DVE expression language, no VCD-viewer expressions, no transactions/analog. See `docs/WAVE_CONTROLS.md`. |
+| Waveform grouping/reordering/save lists | Partial | Named signal groups with Signal Groups/Create Group dialogs, wave table grouping and native JSON persistence; no drag reordering or DVE interchange format |
+| Waveform comparisons and difference reports | Partial | Native VCD-only compare engine reports sampled value/width/missing-signal differences (`svstudio wave-compare`, debugger Compare... dialog and VCD viewer Compare...). Not VCS VPD compare, no FSDB/FST/analog/transaction compare, no tolerance/rename mapping/diff overlay. See `docs/WAVE_COMPARE.md`. |
 | VPD native read/write/live database tracking | Missing | A10. `-vpd` is only a limited alias/path in some flows; no native VPD reader/writer/live database tracking. |
 | FSDB/FST database interoperability | Missing | Explicitly rejected; no readers/writers/conversion interop. |
 | Full VCD read/write and hierarchy round trip | Partial | Writer preserves ordinary dotted scopes and integer femtosecond timestamps; tested through simulator and reader. Full escaped scope/range/type/alias writer fidelity remains unverified. |
 | Scalable trace loading/indexing/streaming | Missing/unverified | Reader tokenizes line-by-line but retains all transitions; no index/lazy loading and draws all selected segments. |
-| List/value history window | Partial | Native VCD viewer selected-signal time/raw-value table retains same-tick records. No live list, pagination or linked cursor. |
+| List/value history window | Partial | Live List tab shows selected signals' recorded transitions; VCD viewer Value history retains same-tick records in a styled table. No pagination, editing, linked cursor or DVE list-window parity. |
 | Memory/MDA window/editor | Missing | No memory storage/view model |
 | Design/path schematics and fanin/fanout | Missing | No connectivity renderer |
 | Drivers/loads tracing and X-cause tracing | Missing | No tracing engine/UI |

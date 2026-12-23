@@ -17,6 +17,57 @@ Last updated: 2026-12-23.
 
 ## Current work
 
+### 2026-12-23: DVE-style native desktop restyle from supplied screenshots
+
+- Inspected the 29-image `Synopsys_VCS_DVE_Screenshots/` reference collection and
+  restyled the native Tk application toward classic gray dense DVE chrome. Added
+  `svstudio/dve_style.py` for shared theme/fonts, 13x13 pixel-art icon bitmaps,
+  menu/toolbar helpers and tooltips. No HTML/browser UI or web wrapper was added.
+- `Debugger` now has the nine Appendix A menus in order (File, Edit, View,
+  Simulator, Signal, Scope, Trace, Window, Help), two compact icon toolbar rows,
+  Hierarchy/Variables panes, right workspace tabs for Source/Wave/Schematic/
+  Assertions/List, bottom Log/History console with `dve>` command entry, and a
+  status bar. Public fields/methods, JSON session compatibility and hidden Wave/
+  Watch tab behavior remain preserved.
+- Added native dialogs/actions for Open Database, Open File, Save Current View,
+  Search for Signals/Instances, Simulator Setup, Set Bus, Set Expressions,
+  Signal Groups, Set/List Breakpoints, Force/Deposit/Release, Compare, Execute
+  Tcl Script, Help/About, VCD dump start/stop, pane toggles and context menus.
+  Source view has a line gutter, clickable breakpoint gutter, current-statement
+  highlight, keyword/comment/number/string coloring and source context menu.
+- Wave view now renders a DVE-style Name/Value table (Group1/New Group rows) and
+  black canvas with green scalar traces, gray/cyan buses, red X/Z regions,
+  markers/cursor and scroll/zoom. The native VCD `WaveViewer` was restyled with
+  menus/toolbars, Signals Name/Value tree, black canvas and styled history/
+  compare reports while preserving its tested API and `marker_A` tag behavior.
+- Bounded native additions are explicitly **Partial**, not full DVE parity:
+  Schematic renders instance hierarchy boxes with probed values; Assertions
+  summarizes counters/failure records; List displays live selected-signal
+  transitions; Trace Drivers/Loads/Value Change conservatively scans module
+  continuous assigns, procedural assignments and force statements. No full
+  connectivity/fanin/fanout or X-cause engine.
+- Still missing/limitations: dockable targeted views and drag/drop/maximization
+  (only child VCD windows), exact Synopsys icon/theme pixel parity, full menu/
+  key command coverage, full Tcl/UCLI interpreter, memory/object/thread windows,
+  true VPD/FSDB/FST databases, VCS session interchange and source next/finish/
+  call-stack navigation. See `docs/DVE_UI_REFERENCE.md`.
+- Added `tests/test_dve_ui.py` (menu order, chrome/views/dialogs/toggles, AST
+  drivers/loads trace, styled `WaveViewer`). Full suite: **257 tests run,
+  5 skipped, no failures**. Updated `docs/audit/feature_matrix.json`,
+  `docs/VCS_DVE_AUDIT.md` and `docs/DVE_UI_REFERENCE.md`; regenerated status.
+- Standalone rebuild and frozen smoke test passed: `scripts/build_windows.ps1`
+  rebuilt the portable Windows distribution (SHA256
+  `7AD83D44C9FCEDB1345B1E994FA1566D0D77CE90A1685074A6EAC1F9AB918D75`; no
+  ISCC.exe was available, so no new setup executable was produced).
+  `scripts/verify_distribution.py` passed outside the checkout with Python
+  removed from PATH, and the frozen `svstudio.exe demo -gui=dve` native Tk GUI
+  stayed running in a 5-second launch smoke test.
+- Next: capture additional GUI parity gaps against the screenshots (docking/
+  targeted TopLevel views, exact toolbar/menu glyphs, preference dialogs, stack/
+  thread/memory views), then select a VCS/DVE reference release and obtain
+  licensed differential runs. Rebuild the setup executable when ISCC.exe is
+  available and rerun `scripts/verify_installer.ps1`.
+
 ### 2026-12-23: deterministic partitioned simulation subset
 
 - Added `--partitions N` (source kernel, batch mode) in `svstudio/kernel.py` with CLI
