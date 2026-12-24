@@ -74,7 +74,14 @@ Passing the current test suite does not establish VCS compatibility.
     separate source files remain separate preprocessing units. Other default
     net types are rejected. Inline directives, complete port/generate scoping,
     and per-instance mixed-timescale simulation remain incomplete.
-- VCS-style driver: `vcs` compiles a snapshot, `simv` runs it, and `dve` opens waveforms
+- VCS-style driver: `vcs` compiles a snapshot, `simv` runs it, and `dve` opens waveforms;
+  bounded `vlogan` analysis summaries and `urg` text/JSON coverage reports (see
+  [utilities and environment limits](docs/UTILITIES.md)); `vcd2vpd`/`vpd2vcd`
+  explicitly report that proprietary VPD conversion is unsupported
+- Native debugger Memory/Threads/Objects views and console inspection for
+  static memory arrays, kernel coroutine processes and reachable class objects
+  (see [DVE controls](docs/DVE_CONTROLS.md)); multi-VCD baseline comparison
+  (`wave-compare`, see [waveform comparison](docs/WAVE_COMPARE.md))
 
 ## Requirements
 
@@ -100,10 +107,15 @@ The debugger starts before simulation. Select an instance to inspect objects;
 double-click signals to add live waveforms. Run, Pause, Step time, and Restart
 control the real simulation. Step time is an integer in the design time unit.
 The console supports `run [duration]`, `step [duration]`, `stop`, `restart`,
-`time`, `get <signal>`, and `add <signal>`; it is not yet a full UCLI/Tcl shell.
-The source pane currently lists loaded source files, without source breakpoints.
-Post-processing supports VCD, signal selection, zoom and a measurement cursor.
-Native VPD/FSDB/FST readers are not implemented.
+`time`, `get <signal>`, `add <signal>`, force/deposit/release, source/time/signal
+breakpoints, markers, search, radix/bus/virtual waves, groups, native JSON
+sessions, `memory list|show|get|set`, `threads`, `objects` and
+`object set ID FIELD VALUE`; it is a restricted native command subset, not a
+full UCLI/Tcl shell. The source pane has a line gutter, clickable breakpoints
+and source-stepped statement highlighting. Post-processing supports VCD, signal
+selection, zoom, markers, value history and one-to-many VCD comparison. Native
+VPD/FSDB/FST readers are not implemented; `dve -session` validates a bounded
+native JSON/console-script subset (see [utilities](docs/UTILITIES.md)).
 
 ## Quick start
 
@@ -132,9 +144,11 @@ vcs -f files.f -s tb -o simv
 ./simv
 ```
 
-The installed commands are `svstudio`, `vcs`, `simv`, and `dve`.
-The Windows installer handles PATH, desktop shortcuts, runtime and uninstall.
-The Python wheel also supplies these commands in Python's Scripts/bin directory.
+The installed commands are `svstudio`, `vcs`, `simv`, `dve`, `vlogan`, `urg`,
+`vcd2vpd`, and `vpd2vcd` (the last two intentionally report that VPD
+conversion is unsupported). The Windows installer handles PATH, desktop
+shortcuts, runtime and uninstall. The Python wheel also supplies these commands
+in Python's Scripts/bin directory.
 
 ```bash
 svstudio run tb.sv -s tb

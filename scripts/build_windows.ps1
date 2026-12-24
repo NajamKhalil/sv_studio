@@ -27,7 +27,7 @@ try {
     Copy-Item LICENSE $app
     Copy-Item docs\INSTALL.md (Join-Path $app "INSTALL.md")
     Set-Content (Join-Path $app "VERSION") $version
-    foreach ($name in @("vcs", "simv", "dve")) {
+    foreach ($name in @("vcs", "simv", "dve", "vlogan", "urg", "vcd2vpd", "vpd2vcd")) {
         Set-Content (Join-Path $app "$name.cmd") "@echo off`r`n`"%~dp0svstudio.exe`" $name %*`r`n" -Encoding ASCII
     }
     Compress-Archive -Path "$release\*" -DestinationPath "$release.zip" -Force

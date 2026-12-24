@@ -29,11 +29,14 @@ vcs -f files.f -s tb -o simv
 .\simv.cmd -gui=dve
 ```
 
-`svstudio`, `vcs`, `simv`, and `dve` are installed commands. File arguments refer
-to your project, not the application installation or the source repository.
-`svstudio demo` uses installed resources, so it works in any directory.
-The Start Menu application can open source files, VCD waveforms, or the bundled
-counter demo.
+`svstudio`, `vcs`, `simv`, `dve`, `vlogan`, `urg`, `vcd2vpd`, and `vpd2vcd` are
+installed commands. File arguments refer to your project, not the application
+installation or the source repository. `svstudio demo` uses installed
+resources, so it works in any directory. `vlogan` writes a bounded native analysis
+summary JSON, `urg` renders native coverage JSON reports, and the two VPD
+converter commands intentionally print unsupported diagnostics; see
+[utilities and environment limits](UTILITIES.md). The Start Menu application can open
+source files, VCD waveforms, or the bundled counter demo.
 
 Generated simulator launchers use the installed runtime and currently retain
 source paths in snapshots. Installing the product does not yet turn simulation

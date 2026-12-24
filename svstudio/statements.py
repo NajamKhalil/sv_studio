@@ -28,6 +28,10 @@ def execute_stmt(
     if kernel is not None:
         if kernel.finish_requested and not kernel.finalizing:
             return
+        process = kernel.current_process
+        if process is not None and stmt.loc is not None:
+            process.location = stmt.loc
+            process.scope_path = scope.instance.path if scope.instance else ""
         if kernel.debugger is not None:
             wait = kernel.debugger.before_statement(stmt, scope)
             if wait is not None:
@@ -60,6 +64,8 @@ def execute_stmt(
             process = Process(kernel, f"{scope.format_scope()}.fork.{index}",
                               branch_generator(), on_done=group.child_done,
                               region="reactive" if scope.instance.module.kind == "program" else "active")
+            process.location = branch.loc
+            process.scope_path = scope.instance.path if scope.instance else ""
             kernel.processes.append(process)
             kernel.schedule_process(process.region, process.start)
         if stmt.branches and stmt.mode != "join_none":
@@ -459,18 +465,30 @@ def build_processes(kernel: "Kernel") -> None:
         scope = Scope(instance=instance)
         region = "reactive" if instance.module.kind == "program" else "active"
         for item in instance.continuous_assigns:
-            kernel.add_process(f"{instance.path}.assign", make_continuous_generator(item, scope, kernel),
-                               region=region)
+            process = kernel.add_process(f"{instance.path}.assign",
+                                         make_continuous_generator(item, scope, kernel),
+                                         region=region)
+            process.location = item.loc
+            process.scope_path = instance.path
         for item in instance.procedural_blocks:
             if item.kind == "final":
-                kernel.finalizers.append(Process(kernel, f"{instance.path}.final",
-                                                 make_block_generator(item, scope, kernel),
-                                                 region=region))
+                process = Process(kernel, f"{instance.path}.final",
+                                  make_block_generator(item, scope, kernel),
+                                  region=region)
+                process.location = item.loc
+                process.scope_path = instance.path
+                kernel.finalizers.append(process)
                 continue
-            kernel.add_process(f"{instance.path}.{item.kind}", make_block_generator(item, scope, kernel),
-                               region=region)
+            process = kernel.add_process(f"{instance.path}.{item.kind}",
+                                         make_block_generator(item, scope, kernel),
+                                         region=region)
+            process.location = item.loc
+            process.scope_path = instance.path
         for item in instance.assertions:
-            kernel.add_process(f"{instance.path}.{item.kind}", make_assertion_generator(item, scope, kernel))
+            process = kernel.add_process(f"{instance.path}.{item.kind}",
+                                         make_assertion_generator(item, scope, kernel))
+            process.location = item.loc
+            process.scope_path = instance.path
         for handle, group in instance.covergroups.items():
             if group.clock is None:
                 continue

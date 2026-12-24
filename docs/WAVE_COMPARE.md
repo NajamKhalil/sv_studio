@@ -1,8 +1,9 @@
 ﻿# Native waveform comparison (VCD subset)
 
-`svstudio wave-compare <ref.vcd> <actual.vcd>` compares two VCD traces and
-prints a deterministic difference report. Exit code is `0` for match and `1`
-for differences.
+`svstudio wave-compare <ref.vcd> <actual.vcd> [<other.vcd>...]` compares
+one baseline VCD against one or more actual VCD traces and prints a
+deterministic difference report. Exit code is `0` for match and `1` for
+differences.
 
 Options:
 
@@ -11,9 +12,16 @@ Options:
 - `--start TICK` / `--end TICK` limit the compared time window (VCD ticks).
 - `--report FILE` also write the text report to a file.
 
+With one actual file the paired report format is unchanged. With multiple
+actual files, each database is compared pairwise against the baseline and the
+report lists a prefixed `[actual.vcd]` section plus total difference count,
+header `Waveform compare set: ...`; exit code is `1` if any database differs.
+
 The native VCD post-processing window also has a **Compare...** action that
-compares the loaded trace against another VCD (selected signals when any are
-selected, otherwise common signals) and shows the report.
+accepts one or more VCD files and compares the loaded trace against them using
+selected signals when any are selected, otherwise common signals, showing the
+multi-database report. The programmatic `compare_wave_database_set` and
+`WaveCompareSet` helpers expose the same pairwise comparison.
 
 ## Limitations
 

@@ -172,6 +172,12 @@ class Process:
         self.on_done = on_done
         self.region = region
         self.partition = None
+        # Native thread/process inspector metadata. These fields are updated
+        # while the process runs and are intentionally plain Python data.
+        self.started = False
+        self.location = None
+        self.scope_path = ""
+        self.steps = 0
 
     def complete(self) -> None:
         self.finished = True
@@ -179,11 +185,14 @@ class Process:
             self.on_done()
 
     def start(self) -> None:
+        self.started = True
         self.step()
 
     def step(self, value=None) -> None:
         if self.finished:
             return
+        self.started = True
+        self.steps += 1
         if self.wait is not None:
             self.wait.uninstall(self.kernel, self)
             self.wait = None

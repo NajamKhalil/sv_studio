@@ -31,7 +31,7 @@ def verify(app: Path) -> None:
             return result.stdout
 
         run(str(exe), "--version")
-        run(str(exe), "doctor", "--desktop")
+        assert "VCS_HOME" in run(str(exe), "doctor", "--desktop")
         assert "count=6" in run(str(exe), "demo")
         run(str(exe), "examples", str(cwd / "counter project"))
         run(str(app / "vcs.cmd"), "-f", str(cwd / "counter project" / "files.f"),
@@ -39,6 +39,10 @@ def verify(app: Path) -> None:
         assert "count=6" in run(str(cwd / "compiled design.cmd"))
         run(str(app / "simv.cmd"), "--help")
         run(str(app / "dve.cmd"), "--help")
+        assert "vlogan" in run(str(app / "vlogan.cmd"), "--help")
+        assert "urg" in run(str(app / "urg.cmd"), "--help")
+        assert "not implemented" in run(str(app / "vcd2vpd.cmd"), "--help")
+        assert "not implemented" in run(str(app / "vpd2vcd.cmd"), "--help")
         assert not list(cwd.glob("*.html"))
         print("Standalone installation smoke tests passed.")
 

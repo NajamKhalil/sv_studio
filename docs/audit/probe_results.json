@@ -1,10 +1,10 @@
 {
-  "date": "2026-12-16T06:46:03.438978+00:00",
+  "date": "2026-12-24T03:57:09.097792+00:00",
   "runtime": "source checkout",
   "scope": "Targeted audit probes, not exhaustive conformance or VCS differential testing",
   "summary": {
-    "MATCH": 61,
-    "REJECTED": 4,
+    "MATCH": 63,
+    "REJECTED": 2,
     "UNVERIFIED_ACCEPTANCE": 1
   },
   "results": [
@@ -237,7 +237,7 @@
         "--protect-key",
         "AUDIT=owner.pem"
       ],
-      "source": "module tb;\n`pragma protect begin_protected\n`pragma protect version=1\n`pragma protect key_keyowner=\"SVStudio\", key_keyname=\"AUDIT\", key_method=\"rsa\"\n`pragma protect key_block\noMBBwNuOx2A8jEJPvlsL+Qgt5ZiEwwjgzHx0NTza7ulHU9aQrPjdfxZHeFmSpPs1R2vTFnEjjtjNrH2O8h1xFxvU2SwucbVKTUwkCpyMXTJK46wbVYIeYYDxSZgEoEgN0IhKkWmExZ1lGR30ye1Uo2673DhenQeylFqBXeUKAcpDgFhpETSIQ/66yPIS7gHW9h6Kw3+FQiWj/13PzS5ewm9GrznahklOEZWE0cGo645s0ImDJs8OAmLHslivJLkg3z/IU8ZGmzLFSg1QYEB1o8r9RXSzXJ2HQH/T/q4nOtnc5i2lnx27y6+rFMhjEblfWKDgiDhafZc/GvbURuQgqg==\n`pragma protect data_method=\"aes128-cbc\"\n`pragma protect data_block\nLSGpvftYrHb77J9kb0WW4wvSsSID34NkWj5mwjiV2Gm4GKgaoyvaVg4GRNauiqwkEN3H0NMFPpgOyMymwTWGbtiJdosGB6e+JwPQykakPAc=\n`pragma protect end_protected\nendmodule\n",
+      "source": "module tb;\n`pragma protect begin_protected\n`pragma protect version=1\n`pragma protect key_keyowner=\"SVStudio\", key_keyname=\"AUDIT\", key_method=\"rsa\"\n`pragma protect key_block\njUwKIMximpFrj6eKK7AOHlddIMvwONfFUPqPTb3y9U4W7UOu32Uhc6KYmN2wv02abpIAwav1i1zcoqJxiKHkGQyA/lLrghfCJDpyL9o0MxCkHBtZjYjqpQ2RATngVih5eKRa7pcY8AUhwKYfcsidIrkg1/kg2/SrNT54pv2AALYScWzVyGwnkRKKh8cVAWxgYq8WfFeGMkeNdx3ONoPJkm3NL0bVX4TBG+5WT+RRreePn3W1hLwKFI2xaGc5TdTisufITFw9YCYqfv5ZR3RR2P957JKkS2oaF4csapmQnB3fhdlxOvSAR9MvD1pcd+CVDGd/BGZq6Gv33zWCCS/yEw==\n`pragma protect data_method=\"aes128-cbc\"\n`pragma protect data_block\nzbOXnAdZCvhFVsmN3B84hoGI3yx+Jn6LGYGZxq7Kbs+1y8+3SEtTSecF2Jnd/lMJ62S+xAix/rWl1UEr24xPHZUZEuzsdv9+SPMSxNSSiYE=\n`pragma protect end_protected\nendmodule\n",
       "returncode": 0,
       "stdout": "protected=7\n",
       "stderr": "",
@@ -267,7 +267,7 @@
       "returncode": 0,
       "stdout": "",
       "stderr": "",
-      "artifact_text": "$date\n    2026-12-16 11:45:55\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1ps\n$end\n$scope module top $end\n$var reg 1 n0 tb_a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000\n1n0\n",
+      "artifact_text": "$date\n    2026-12-24 08:57:00\n$end\n$version\n    sv_studio open-source SystemVerilog simulator\n$end\n$timescale\n    1fs\n$end\n$scope module tb $end\n$var reg 1 n0 a $end\n$upscope $end\n$enddefinitions $end\n#0\nxn0\n0n0\n#10000000\n1n0\n",
       "status": "MATCH"
     },
     {
@@ -621,10 +621,10 @@
       ],
       "expected": "DONE",
       "source": "module tb;\ninitial begin $display(\"DONE\"); $finish; end\nendmodule\n",
-      "returncode": 2,
-      "stdout": "",
-      "stderr": "svstudio: unknown option: -xprop\n",
-      "status": "REJECTED"
+      "returncode": 0,
+      "stdout": "DONE\n",
+      "stderr": "",
+      "status": "MATCH"
     },
     {
       "id": "ucli_run_boundary",
@@ -677,10 +677,10 @@
       "expected": "",
       "note": "Only command acceptance checked; success would not prove session restoration.",
       "source": "module tb;\n\nendmodule\n",
-      "returncode": 2,
+      "returncode": 0,
       "stdout": "",
-      "stderr": "dve: unknown option: -session\n",
-      "status": "REJECTED"
+      "stderr": "",
+      "status": "MATCH"
     },
     {
       "id": "binary_vpd_output",

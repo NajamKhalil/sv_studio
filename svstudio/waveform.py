@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -81,13 +82,16 @@ class WaveCompareReport:
 
 
 def value_at(changes: list[tuple[int, str]], time: int) -> str | None:
-    """Return the last recorded value at or before *time*."""
-    value = None
-    for tick, current in changes:
-        if tick > time:
-            break
-        value = current
-    return value
+    """Return the last recorded value at or before *time*.
+
+    Recorded transition lists are time ordered, so the lookup uses a binary
+    search instead of scanning the full history. This is an in-memory index;
+    it does not provide persistent/lazy trace storage.
+    """
+    index = bisect_right(changes, time, key=lambda item: item[0])
+    if index == 0:
+        return None
+    return changes[index - 1][1]
 
 
 def _normalize(value: str | None, width: int | None = None) -> str | None:
@@ -152,6 +156,62 @@ def compare_wave_databases(ref: WaveDatabase, actual: WaveDatabase, *,
                 if limit is not None and len(report.differences) >= limit:
                     return report
     return report
+
+
+@dataclass
+class WaveCompareSet:
+    """Pairwise comparison of a baseline VCD against one or more other VCDs."""
+
+    ref_path: str
+    reports: list[WaveCompareReport] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return all(report.ok for report in self.reports)
+
+    @property
+    def differences(self) -> int:
+        return sum(len(report.differences) for report in self.reports)
+
+
+def compare_wave_database_set(
+    baseline_path: str,
+    baseline: WaveDatabase,
+    others: list[tuple[str, WaveDatabase]],
+    *,
+    signals: list[str] | None = None,
+    start: int = 0,
+    end: int | None = None,
+    limit: int | None = None,
+) -> WaveCompareSet:
+    """Compare a baseline database pairwise with multiple other databases."""
+    if not others:
+        raise ValueError("at least one comparison database is required")
+    reports = [
+        compare_wave_databases(
+            baseline, other, signals=signals, start=start, end=end,
+            ref_path=baseline_path, actual_path=other_path, limit=limit,
+        )
+        for other_path, other in others
+    ]
+    return WaveCompareSet(ref_path=baseline_path, reports=reports)
+
+
+def format_compare_set(report: WaveCompareSet, *, limit: int = 200) -> str:
+    """Format one paired report unchanged; label multiple comparison sections."""
+    if len(report.reports) == 1:
+        return format_compare_report(report.reports[0], limit=limit)
+    lines = [
+        f"Waveform compare set: {'MATCH' if report.ok else 'DIFFERENT'}",
+        f"  baseline: {report.ref_path}",
+        f"  databases: {len(report.reports)}",
+        f"  total differences: {report.differences}",
+    ]
+    for item in report.reports:
+        lines.append("")
+        lines.append(f"[{item.actual_path}]")
+        lines.append(format_compare_report(item, limit=limit).rstrip("\n"))
+    return "\n".join(lines) + "\n"
 
 
 def format_compare_report(report: WaveCompareReport, *, limit: int = 200) -> str:

@@ -91,6 +91,12 @@ class Debugger:
         self.measurement = tk.StringVar(value="A/B: unset")
         self.radix_choice = tk.StringVar(value="Binary")
         self.scope_filter = tk.StringVar()
+        self.memory_path = tk.StringVar(value="")
+        self.memory_radix_choice = tk.StringVar(value="Binary")
+        self.memory_choices = {}
+        self.inspect_processes_rows = []
+        self.inspect_objects_rows = {}
+        self.object_iids = {}
         self.search_value = None  # created in _build_toolbars
         self.console_visible = True
         self.hierarchy_visible = True
@@ -102,7 +108,7 @@ class Debugger:
         self._build_layout()
         self._bind_keys()
         self.initialize()
-        self.log("Commands: run, step, source-step, break, deposit|force|release, marker A|B [time], delta, find NAME edge|rise|fall|value [VALUE] [after], radix NAME binary|hex|octal|unsigned|signed, expand SIGNAL, slice SIGNAL [msb:lsb], virtual NAME EXPR, group, session, source, get, add\n")
+        self.log("Commands: run, step, source-step, break, deposit|force|release, marker A|B [time], delta, find NAME edge|rise|fall|value [VALUE] [after], radix NAME binary|hex|octal|unsigned|signed, expand SIGNAL, slice SIGNAL [msb:lsb], virtual NAME EXPR, group, session, source, get, add, memory list|show|get|set, threads, objects, object set\n")
 
     # ------------------------------------------------------------------ #
     # DVE-style chrome: menus, toolbars, layout and context menus
@@ -246,6 +252,9 @@ class Debugger:
         self._menu_command(window_menu, "Schematic View", self.show_schematic)
         self._menu_command(window_menu, "Assertions View", self.show_assertions)
         self._menu_command(window_menu, "List View", self.show_list)
+        self._menu_command(window_menu, "Memory View", self.show_memory)
+        self._menu_command(window_menu, "Thread View", self.show_threads)
+        self._menu_command(window_menu, "Object View", self.show_objects)
         window_menu.add_separator()
         self._menu_command(window_menu, "Toggle Console", self.toggle_console)
         self._menu_command(window_menu, "Toggle Hierarchy", self.toggle_hierarchy)
@@ -325,6 +334,9 @@ class Debugger:
             ("schematic", self.show_schematic, "Schematic view"),
             ("assertion", self.show_assertions, "Assertions view"),
             ("list", self.show_list, "List view"),
+            ("memory", self.show_memory, "Memory / MDA view"),
+            ("thread", self.show_threads, "Process / thread view"),
+            ("object", self.show_objects, "Testbench object view"),
             ("watch", self.add_watch, "Add selected to Watches"),
         ):
             tool_button(row2, self.icons, icon, cmd, tip, self.hint).pack(side="left", padx=1)
@@ -571,6 +583,98 @@ class Debugger:
         self.list_frame = list_frame
         self.views.add(list_frame, text="List")
         self.views.hide(list_frame)
+
+        memory_frame = ttk.Frame(self.views)
+        memory_tools = tk.Frame(memory_frame, bg=DVE_BG)
+        memory_tools.pack(side="top", fill="x")
+        ttk.Label(memory_tools, text="Memory:").pack(side="left", padx=(2, 2))
+        self.memory_box = ttk.Combobox(memory_tools, textvariable=self.memory_path,
+                                       values=(), width=28, state="readonly")
+        self.memory_box.pack(side="left", padx=2, pady=1)
+        self.memory_box.bind("<<ComboboxSelected>>",
+                             lambda event: self.refresh_memory())
+        ttk.Label(memory_tools, text="Radix:").pack(side="left", padx=(6, 2))
+        self.memory_radix_box = ttk.Combobox(
+            memory_tools, textvariable=self.memory_radix_choice,
+            values=("Binary", "Octal", "Hexadecimal", "Unsigned", "Signed"),
+            width=11, state="readonly")
+        self.memory_radix_box.pack(side="left", padx=2)
+        self.memory_radix_box.bind("<<ComboboxSelected>>",
+                                   lambda event: self.refresh_memory())
+        ttk.Button(memory_tools, text="Edit Cell...",
+                   command=self.edit_memory_cell_dialog).pack(side="left", padx=2)
+        ttk.Button(memory_tools, text="Refresh",
+                   command=self.refresh_memory).pack(side="left", padx=2)
+        memory_hint = ttk.Label(
+            memory_frame,
+            text="Memory / MDA — double-click a cell to edit (bounded native memory arrays)")
+        memory_hint.pack(anchor="w")
+        self.memory_table = ttk.Treeview(
+            memory_frame, columns=("index", "value", "width"),
+            show="headings", selectmode="browse")
+        for column, title, width in (
+            ("index", "Address", 90), ("value", "Value", 220), ("width", "Width", 60),
+        ):
+            self.memory_table.heading(column, text=title)
+            self.memory_table.column(column, width=width, stretch=(column == "value"))
+        self._pair_tree(memory_frame, self.memory_table, horizontal=True)
+        self.memory_table.bind("<Double-1>", lambda event: self.edit_memory_cell_dialog())
+        self.memory_frame = memory_frame
+        self.views.add(memory_frame, text="Memory")
+        self.views.hide(memory_frame)
+
+        threads_frame = ttk.Frame(self.views)
+        threads_tools = tk.Frame(threads_frame, bg=DVE_BG)
+        threads_tools.pack(side="top", fill="x")
+        ttk.Label(threads_tools,
+                  text="Processes / Threads — native kernel coroutines (not VCS/UVM IDs)").pack(
+            side="left", padx=2)
+        ttk.Button(threads_tools, text="Refresh",
+                   command=self.refresh_threads).pack(side="right", padx=2)
+        self.threads_table = ttk.Treeview(
+            threads_frame,
+            columns=("id", "name", "region", "partition", "state", "wait", "location", "steps"),
+            show="headings", selectmode="browse")
+        for column, title, width in (
+            ("id", "ID", 40), ("name", "Process", 180), ("region", "Region", 70),
+            ("partition", "Part", 45), ("state", "State", 70), ("wait", "Wait", 130),
+            ("location", "Location", 190), ("steps", "Steps", 55),
+        ):
+            self.threads_table.heading(column, text=title)
+            self.threads_table.column(column, width=width, stretch=(column == "location"))
+        self._pair_tree(threads_frame, self.threads_table, horizontal=True)
+        self.threads_frame = threads_frame
+        self.views.add(threads_frame, text="Threads")
+        self.views.hide(threads_frame)
+
+        objects_view_frame = ttk.Frame(self.views)
+        objects_tools = tk.Frame(objects_view_frame, bg=DVE_BG)
+        objects_tools.pack(side="top", fill="x")
+        ttk.Label(objects_tools,
+                  text="Testbench Objects — reachable native class handles").pack(
+            side="left", padx=2)
+        ttk.Button(objects_tools, text="Edit Field...",
+                   command=self.edit_object_field_dialog).pack(side="right", padx=2)
+        ttk.Button(objects_tools, text="Refresh",
+                   command=self.refresh_objects).pack(side="right", padx=2)
+        self.inspect_objects_tree = ttk.Treeview(
+            objects_view_frame, columns=("class", "value", "width"),
+            show="tree headings", selectmode="browse")
+        self.inspect_objects_tree.heading("#0", text="Object / Field", anchor="w")
+        self.inspect_objects_tree.heading("class", text="Class", anchor="w")
+        self.inspect_objects_tree.heading("value", text="Value", anchor="w")
+        self.inspect_objects_tree.heading("width", text="Width", anchor="w")
+        self.inspect_objects_tree.column("#0", width=190, stretch=True)
+        self.inspect_objects_tree.column("class", width=110, stretch=False)
+        self.inspect_objects_tree.column("value", width=140, stretch=False)
+        self.inspect_objects_tree.column("width", width=50, stretch=False)
+        self._pair_tree(objects_view_frame, self.inspect_objects_tree, horizontal=True)
+        self.inspect_objects_tree.bind(
+            "<Double-1>", lambda event: self.edit_object_field_dialog())
+        self.objects_view_frame = objects_view_frame
+        self.views.add(objects_view_frame, text="Objects")
+        self.views.hide(objects_view_frame)
+
         self.views.bind("<<NotebookTabChanged>>", lambda event: self.update_title())
 
         self._build_context_menus()
@@ -696,6 +800,12 @@ class Debugger:
             detail = "Assertion.1"
         elif view == "List":
             detail = "List.1"
+        elif view == "Memory":
+            detail = "Memory.1"
+        elif view == "Threads":
+            detail = "Threads.1"
+        elif view == "Objects":
+            detail = "Objects.1"
         else:
             detail = f"{view}.1"
         try:
@@ -728,6 +838,12 @@ class Debugger:
             self.insert_watch(path)
         self.list_signals = [path for path in self.list_signals
                              if self.kernel.design.signal_by_path(path) is not None]
+        self.inspect_processes_rows = []
+        self.inspect_objects_rows = {}
+        self.refresh_memory_choices()
+        self.refresh_memory()
+        self.refresh_threads()
+        self.refresh_objects()
         self.show_scope()
         self.refresh()
 
@@ -1279,8 +1395,15 @@ class Debugger:
             self.dump_writer = self.kernel.vcd
         self.refresh_assertions()
         try:
-            if self.views.select() == self.list_frame:
+            selected_view = self.views.select()
+            if selected_view == self.list_frame:
                 self.refresh_list()
+            elif selected_view == self.memory_frame:
+                self.refresh_memory()
+            elif selected_view == self.threads_frame:
+                self.refresh_threads()
+            elif selected_view == self.objects_view_frame:
+                self.refresh_objects()
         except tk.TclError:
             pass
         self.draw()
@@ -1684,6 +1807,61 @@ class Debugger:
                     load_session(self, args[1])
                 else:
                     raise ValueError("session expects save or load")
+            elif cmd == "memory" and args:
+                operation, *rest = args
+                if operation == "list" and not rest:
+                    memories = self.kernel.design.all_memories
+                    if not memories:
+                        self.log("no memories in design\n")
+                    for memory in memories:
+                        lo, hi = sorted((memory.left, memory.right))
+                        self.log(f"{memory.path} [{lo}:{hi}] width={memory.width} "
+                                 f"size={memory.size}\n")
+                elif operation == "show" and len(rest) == 1:
+                    memory = self.kernel.design.memory_by_path(rest[0])
+                    if memory is None:
+                        raise ValueError(f"unknown memory: {rest[0]}")
+                    self.show_memory(memory.path)
+                    self.log(f"memory view: {memory.path}\n")
+                elif operation == "get" and len(rest) == 2:
+                    memory = self.kernel.design.memory_by_path(rest[0])
+                    if memory is None:
+                        raise ValueError(f"unknown memory: {rest[0]}")
+                    try:
+                        address = int(rest[1])
+                    except ValueError as exc:
+                        raise ValueError(f"invalid memory address: {rest[1]!r}") from exc
+                    if not memory.in_range(address):
+                        raise ValueError(f"memory address {address} is out of range")
+                    self.log(f"{memory.path}[{address}] = {memory.read(address)}\n")
+                elif operation == "set" and len(rest) == 3:
+                    self.write_memory_cell(rest[0], rest[1], rest[2])
+                else:
+                    raise ValueError(
+                        "memory expects list | show PATH | get PATH INDEX | set PATH INDEX VALUE")
+            elif cmd == "threads" and not args:
+                self.refresh_threads()
+                if not self.inspect_processes_rows:
+                    self.log("no processes yet (run or step to start the kernel)\n")
+                for row in self.inspect_processes_rows:
+                    wait = f" wait={row['wait']}" if row["wait"] else ""
+                    location = f" at {row['location']}" if row["location"] else ""
+                    self.log(f"thread {row['id']}: {row['name']} [{row['region']}] "
+                             f"partition={row['partition']} state={row['state']}"
+                             f"{wait}{location}\n")
+            elif cmd == "objects" and not args:
+                self.refresh_objects()
+                records = list(self.inspect_objects_rows.values())
+                if not records:
+                    self.log("no reachable class objects\n")
+                for record in records:
+                    fields = ", ".join(f"{name}={value}"
+                                       for name, value in record["fields"].items())
+                    self.log(f"object {record['id']}: {record['class_name']} "
+                             f"{record['handle']} {{{fields}}}\n")
+            elif cmd == "object" and len(args) == 4 and args[0] == "set":
+                self.refresh_objects()
+                self.write_object_field(args[1], args[2], args[3])
             elif cmd == "source" and len(args) == 1 and allow_source:
                 from pathlib import Path
                 script = Path(args[0])
@@ -1932,6 +2110,256 @@ class Debugger:
         self.views.select(self.list_frame)
         self.refresh_list()
         self.update_title()
+
+    # ------------------------------------------------------------------ #
+    # Memory/MDA and process/class-object inspector views
+    # ------------------------------------------------------------------ #
+    def refresh_memory_choices(self, preferred=None):
+        memories = self.kernel.design.all_memories
+        paths = [memory.path for memory in memories]
+        self.memory_choices = {memory.path: memory for memory in memories}
+        if hasattr(self, "memory_box"):
+            self.memory_box.configure(values=paths)
+        current = preferred or self.memory_path.get()
+        if current not in self.memory_choices:
+            current = paths[0] if paths else ""
+        self.memory_path.set(current)
+        return current
+
+    def _selected_memory(self):
+        path = self.memory_path.get()
+        memory = self.memory_choices.get(path)
+        if memory is None and path:
+            memory = self.kernel.design.memory_by_path(path)
+        return memory
+
+    def _format_memory_value(self, value, radix=None):
+        radix_name = (radix or self.memory_radix_choice.get() or "Binary").lower()
+        if radix_name == "hexadecimal":
+            radix_name = "hex"
+        return format_value(str(value), radix_name)
+
+    def refresh_memory(self):
+        if not hasattr(self, "memory_table"):
+            return
+        self.memory_table.delete(*self.memory_table.get_children())
+        if not hasattr(self, "memory_choices") or not self.memory_choices:
+            self.refresh_memory_choices()
+        memory = self._selected_memory()
+        if memory is None:
+            return
+        lo, hi = sorted((memory.left, memory.right))
+        # Bound the rendered window for very large arrays; direct editing is
+        # still available by address through write_memory_cell / memory set.
+        count = min(hi - lo + 1, 4096)
+        for offset in range(count):
+            index = lo + offset
+            value = memory.read(index)
+            self.memory_table.insert(
+                "", "end", iid=str(index),
+                values=(index, self._format_memory_value(value), memory.width))
+
+    def show_memory(self, path=None):
+        self.refresh_memory_choices(preferred=path)
+        self.views.add(self.memory_frame, text="Memory")
+        self.views.select(self.memory_frame)
+        self.refresh_memory()
+        self.update_title()
+
+    def write_memory_cell(self, path, index, literal):
+        memory = self.kernel.design.memory_by_path(str(path))
+        if memory is None:
+            raise ValueError(f"unknown memory: {path}")
+        try:
+            address = int(index)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid memory address: {index!r}") from exc
+        if not memory.in_range(address):
+            lo, hi = sorted((memory.left, memory.right))
+            raise ValueError(
+                f"memory address {address} is outside [{lo}:{hi}] for {memory.path}")
+        try:
+            from .debug_inspect import parse_debug_literal
+            value = parse_debug_literal(str(literal), memory.width)
+        except ValueError as exc:
+            raise ValueError(f"invalid memory value {literal!r}: {exc}") from exc
+        memory.write(address, value)
+        rendered = memory.read(address)
+        if self.memory_path.get() == memory.path:
+            self.refresh_memory()
+        self.log(f"memory {memory.path}[{address}] = {rendered}\n")
+        return rendered
+
+    def refresh_threads(self):
+        if not hasattr(self, "threads_table"):
+            return
+        from .debug_inspect import inspect_processes
+        self.inspect_processes_rows = inspect_processes(self.kernel)
+        self.threads_table.delete(*self.threads_table.get_children())
+        for row in self.inspect_processes_rows:
+            self.threads_table.insert(
+                "", "end", iid=f"p{row['id']}",
+                values=(row["id"], row["name"], row["region"], row["partition"],
+                        row["state"], row["wait"], row["location"], row["steps"]))
+
+    def show_threads(self):
+        self.views.add(self.threads_frame, text="Threads")
+        self.views.select(self.threads_frame)
+        self.refresh_threads()
+        self.update_title()
+
+    def refresh_objects(self):
+        if not hasattr(self, "inspect_objects_tree"):
+            return
+        from .debug_inspect import inspect_objects
+        records = inspect_objects(self.kernel)
+        self.inspect_objects_rows = {record["id"]: record for record in records}
+        self.object_iids = {}
+        self.inspect_objects_tree.delete(*self.inspect_objects_tree.get_children())
+        for record in records:
+            object_id = record["id"]
+            parent = f"obj:{object_id}"
+            self.inspect_objects_tree.insert(
+                "", "end", iid=parent, text=record["handle"], open=True,
+                values=(record["class_name"], "", ""))
+            self.object_iids[parent] = (object_id, None)
+            for field, value in record["fields"].items():
+                child = f"obj:{object_id}:{field}"
+                self.inspect_objects_tree.insert(
+                    parent, "end", iid=child, text=field,
+                    values=("", value, record["field_widths"].get(field, "")))
+                self.object_iids[child] = (object_id, field)
+
+    def show_objects(self):
+        self.views.add(self.objects_view_frame, text="Objects")
+        self.views.select(self.objects_view_frame)
+        self.refresh_objects()
+        self.update_title()
+
+    def write_object_field(self, object_id, field, literal):
+        from .debug_inspect import set_object_field
+        record = self.inspect_objects_rows.get(object_id)
+        if record is None and isinstance(object_id, str) and object_id.isdigit():
+            record = self.inspect_objects_rows.get(int(object_id))
+        if record is None:
+            # Accept a unique handle match for console/script use.
+            matches = [item for item in self.inspect_objects_rows.values()
+                       if object_id in item["handles"]]
+            if len(matches) == 1:
+                record = matches[0]
+        if record is None:
+            raise ValueError(f"unknown object: {object_id}")
+        value = set_object_field(record, str(field), str(literal))
+        self.refresh_objects()
+        self.log(f"object {record['handle']}.{field} = {value}\n")
+        return value
+
+    def edit_memory_cell_dialog(self):
+        memory = self._selected_memory()
+        if memory is None:
+            self.log("error: no memory selected\n")
+            return
+        selected = self.memory_table.selection()
+        default_index = selected[0] if selected else str(min(memory.left, memory.right))
+        win = self._dialog_window("Edit Memory Cell", "420x190")
+        index_var = tk.StringVar(value=default_index)
+        value_var = tk.StringVar(
+            value=str(memory.read(int(default_index))) if default_index.lstrip("-").isdigit()
+            else "")
+        body = ttk.Frame(win, padding=10)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=f"Memory: {memory.path}  [{memory.left}:{memory.right}] "
+                             f"width={memory.width}").pack(anchor="w", pady=(0, 6))
+        row = ttk.Frame(body)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Address:").pack(side="left")
+        ttk.Entry(row, textvariable=index_var, width=12).pack(side="left", padx=4)
+        row = ttk.Frame(body)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Value:").pack(side="left")
+        value_entry = ttk.Entry(row, textvariable=value_var, width=30)
+        value_entry.pack(side="left", padx=4)
+        status = tk.StringVar(value="")
+        ttk.Label(body, textvariable=status).pack(anchor="w", pady=3)
+
+        def apply():
+            try:
+                self.write_memory_cell(memory.path, index_var.get().strip(),
+                                       value_var.get().strip())
+                status.set("written")
+            except ValueError as exc:
+                status.set(f"error: {exc}")
+                self.log(f"error: {exc}\n")
+
+        buttons = ttk.Frame(body)
+        buttons.pack(fill="x", pady=(4, 0))
+        ttk.Button(buttons, text="Apply", command=apply).pack(side="right", padx=2)
+        ttk.Button(buttons, text="Close", command=win.destroy).pack(side="right", padx=2)
+        value_entry.focus_set()
+        return win
+
+    def edit_object_field_dialog(self):
+        selected = self.inspect_objects_tree.selection()
+        object_id = None
+        field = None
+        if selected:
+            object_id, field = self.object_iids.get(selected[0], (None, None))
+        if object_id is None:
+            records = list(self.inspect_objects_rows.values())
+            if not records:
+                self.log("error: no class objects are reachable\n")
+                return None
+            object_id = records[0]["id"]
+        record = self.inspect_objects_rows.get(object_id)
+        if record is None:
+            self.log("error: selected object is no longer available\n")
+            return None
+        fields = list(record["fields"])
+        if field is None and fields:
+            field = fields[0]
+        win = self._dialog_window("Edit Object Field", "420x200")
+        object_var = tk.StringVar(value=str(object_id))
+        field_var = tk.StringVar(value=field or "")
+        value_var = tk.StringVar(
+            value=record["fields"].get(field, "") if field else "")
+        body = ttk.Frame(win, padding=10)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=f"Object: {record['handle']} ({record['class_name']})").pack(
+            anchor="w", pady=(0, 6))
+        row = ttk.Frame(body)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Object ID:").pack(side="left")
+        ttk.Entry(row, textvariable=object_var, width=22).pack(side="left", padx=4)
+        row = ttk.Frame(body)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Field:").pack(side="left")
+        ttk.Combobox(row, textvariable=field_var, values=fields,
+                     width=20, state="readonly").pack(side="left", padx=4)
+        row = ttk.Frame(body)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Value:").pack(side="left")
+        value_entry = ttk.Entry(row, textvariable=value_var, width=30)
+        value_entry.pack(side="left", padx=4)
+        status = tk.StringVar(value="")
+        ttk.Label(body, textvariable=status).pack(anchor="w", pady=3)
+
+        def apply():
+            try:
+                raw_id = object_var.get().strip()
+                resolved = int(raw_id) if raw_id.isdigit() else raw_id
+                self.write_object_field(resolved, field_var.get().strip(),
+                                        value_var.get().strip())
+                status.set("written")
+            except ValueError as exc:
+                status.set(f"error: {exc}")
+                self.log(f"error: {exc}\n")
+
+        buttons = ttk.Frame(body)
+        buttons.pack(fill="x", pady=(4, 0))
+        ttk.Button(buttons, text="Apply", command=apply).pack(side="right", padx=2)
+        ttk.Button(buttons, text="Close", command=win.destroy).pack(side="right", padx=2)
+        value_entry.focus_set()
+        return win
 
     def draw_schematic(self):
         canvas = self.schematic_canvas
@@ -3071,7 +3499,8 @@ class Debugger:
             "           schematic, search.\n"
             "  Trace    Drivers, loads and value-change references (conservative\n"
             "           native subset using design assigns and statements).\n"
-            "  Window   Source, Wave, Schematic, Assertions, List, pane toggles.\n"
+            "  Window   Source, Wave, Schematic, Assertions, List, Memory,\n"
+            "           Threads, Objects, pane toggles.\n"
             "  Help     This help and About.\n\n"
             "Console commands\n"
             "  run, step [N], source-step, stop, restart\n"
@@ -3081,7 +3510,9 @@ class Debugger:
             "  find NAME edge|rise|fall|value VALUE [AFTER]\n"
             "  expand SIGNAL, slice SIGNAL [msb:lsb], virtual NAME EXPR\n"
             "  group create|add|show NAME SIGNAL..., force/deposit/release\n"
-            "  session save|load FILE, source FILE, get/add SIGNAL\n\n"
+            "  session save|load FILE, source FILE, get/add SIGNAL\n"
+            "  memory list|show PATH|get PATH INDEX|set PATH INDEX VALUE\n"
+            "  threads, objects, object set ID FIELD VALUE\n\n"
             "Notes\n"
             "  This is a native Tk DVE-style UI, not a pixel-exact or complete\n"
             "  Synopsys DVE replica. VPD/FSDB/FST dump and true Tcl/UCLI command\n"
@@ -3162,7 +3593,14 @@ class WaveViewer:
         frame = ttk.Frame(panes)
         panes.add(frame, weight=4)
         self.canvas = tk.Canvas(frame, background=WAVE_BG, highlightthickness=0)
-        horizontal = ttk.Scrollbar(frame, orient="horizontal", command=self.canvas.xview)
+
+        def scroll_x(*args):
+            self.canvas.xview(*args)
+            # Viewport-limited rendering needs a redraw when the horizontal
+            # window moves so newly visible transitions are drawn.
+            self.draw()
+
+        horizontal = ttk.Scrollbar(frame, orient="horizontal", command=scroll_x)
         vertical = ttk.Scrollbar(frame, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(xscrollcommand=horizontal.set, yscrollcommand=vertical.set)
         horizontal.pack(side="bottom", fill="x")
@@ -3309,7 +3747,29 @@ class WaveViewer:
     def close(self):
         self.root.destroy()
 
+    def apply_session_data(self, data: dict) -> None:
+        """Apply the bounded native-session subset shared with the debugger.
+
+        Select matching waveform rows, restore zoom and radices. Session fields
+        that only exist in a live design are ignored in a VCD viewer.
+        """
+        waves = [name for name in data.get("waves", [])
+                 if isinstance(name, str) and self.tree.exists(name)]
+        if waves:
+            self.tree.selection_set(waves)
+        zoom = data.get("zoom", 1)
+        if type(zoom) in (int, float) and 1 <= zoom <= 64:
+            self.zoom = zoom
+        radices = data.get("radices", {})
+        if isinstance(radices, dict):
+            self.radices.update({
+                name: radix for name, radix in radices.items()
+                if name in self.db.widths and radix in RADICES
+            })
+        self.draw()
+
     def _refresh_values(self):
+        from .waveform import value_at
         for name in self.db.widths:
             changes = self.db.changes.get(name, [])
             if not changes:
@@ -3318,12 +3778,9 @@ class WaveViewer:
                 if self.cursor_time is None:
                     value = changes[-1][1]
                 else:
-                    value = changes[0][1]
-                    for tick, candidate in changes:
-                        if tick <= self.cursor_time:
-                            value = candidate
-                        else:
-                            break
+                    value = value_at(changes, self.cursor_time)
+                    if value is None:
+                        value = changes[0][1]
                 try:
                     text = format_value(value, self.radices.get(name, "binary"))
                 except Exception:
@@ -3411,21 +3868,34 @@ class WaveViewer:
             table.insert("", "end", values=(tick, name, value))
         return table
 
+    def compare_vcd_paths(self, paths):
+        """Compare this VCD against one or more selected VCD files."""
+        from .waveform import (
+            compare_wave_database_set, format_compare_set, read_vcd,
+        )
+        paths = [str(path) for path in paths if path]
+        if not paths:
+            raise ValueError("no comparison VCD selected")
+        names = list(self.tree.selection()) or None
+        others = [(path, read_vcd(path)) for path in paths]
+        report = compare_wave_database_set(
+            self.path, self.db, others, signals=names)
+        return report, format_compare_set(report)
+
     def compare_vcd(self):
         from tkinter import filedialog, messagebox
-        from .waveform import compare_wave_databases, format_compare_report, read_vcd
-        path = filedialog.askopenfilename(parent=self.root, title="Select VCD to compare against",
-                                          filetypes=[("VCD waveform", "*.vcd"), ("All files", "*.*")])
-        if not path:
+        selected = filedialog.askopenfilenames(
+            parent=self.root, title="Select one or more VCDs to compare against",
+            filetypes=[("VCD waveform", "*.vcd"), ("All files", "*.*")])
+        if isinstance(selected, str):
+            selected = (selected,) if selected else ()
+        if not selected:
             return
-        names = list(self.tree.selection()) or None
         try:
-            report = compare_wave_databases(self.db, read_vcd(path), signals=names,
-                                            ref_path=self.path, actual_path=path)
+            report, text = self.compare_vcd_paths(selected)
         except Exception as exc:
             messagebox.showerror("Waveform compare", str(exc), parent=self.root)
             return
-        text = format_compare_report(report)
         win = tk.Toplevel(self.root)
         win.title("Waveform compare report")
         win.geometry("900x500")
@@ -3446,15 +3916,22 @@ class WaveViewer:
         box.pack(side="left", fill="both", expand=True)
         box.insert("1.0", text)
         box.configure(state="disabled")
-        self.measurement.set(f"compare: {'MATCH' if report.ok else len(report.differences)} diff(s)")
+        self.measurement.set(f"compare: {'MATCH' if report.ok else report.differences} diff(s)")
 
     def draw(self):
+        from bisect import bisect_right
         self.canvas.delete("all")
-        width = max(400, self.canvas.winfo_width()) * self.zoom
+        viewport_width = max(400, self.canvas.winfo_width())
+        width = viewport_width * self.zoom
         end = max(self.db.end, 1)
         left = WAVE_MARGIN
         plot_width = max(1.0, width - 2 * left)
         self.scale = plot_width / end
+        # Only materialize canvas items for transitions intersecting the
+        # currently visible horizontal viewport. Scrolling/zooming redraws.
+        scroll_left = self.canvas.canvasx(0)
+        visible_start = max(0.0, (scroll_left - left) / self.scale)
+        visible_stop = min(float(end), (scroll_left + viewport_width - left) / self.scale)
         names = self.tree.selection()
         height = 44 + WAVE_ROW * max(1, len(names))
         self.height = height
@@ -3477,7 +3954,14 @@ class WaveViewer:
                                     row_top + WAVE_ROW, fill="#202020")
             changes = self.db.changes.get(name, [])
             width_bits = self.db.widths.get(name, 1)
-            for index, (time, value) in enumerate(changes):
+            if not changes:
+                continue
+            first_index = max(0, bisect_right(
+                changes, visible_start, key=lambda item: item[0]) - 1)
+            last_index = bisect_right(
+                changes, visible_stop, key=lambda item: item[0])
+            for index in range(first_index, last_index):
+                time, value = changes[index]
                 stop = changes[index + 1][0] if index + 1 < len(changes) else self.db.end
                 x1 = left + time * self.scale
                 x2 = left + stop * self.scale
@@ -3520,9 +4004,11 @@ class WaveViewer:
         self._refresh_values()
 
 
-def launch_waveform(path):
+def launch_waveform(path, session_data=None):
     root = tk.Tk()
-    WaveViewer(root, path)
+    viewer = WaveViewer(root, path)
+    if session_data:
+        viewer.apply_session_data(session_data)
     root.mainloop()
 
 

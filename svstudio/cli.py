@@ -20,6 +20,7 @@ from typing import Iterable, TextIO
 from . import __version__
 from .compiler import CompilationOptions, compile_sources
 from .diagnostics import DiagnosticBag
+from .environment import EnvironmentConfigError, apply_environment
 from .kernel import Kernel
 
 SNAPSHOT_SUFFIX = ".svstudio.json"
@@ -40,13 +41,17 @@ Usage:
   svstudio examples <directory>         Copy examples into a new project
   svstudio dashboard                    Open the live VCS/DVE feature dashboard
   svstudio coverage-merge <out> <db> <db>...  Merge compatible svstudio coverage JSON
-  svstudio wave-compare <ref.vcd> <actual.vcd> [--signal n] [--start n] [--end n] [--report file]
-                                       Compare two VCD traces and print a difference report
+  svstudio wave-compare <ref.vcd> <actual.vcd> [<other.vcd>...] [--signal n] [--start n] [--end n] [--report file]
+                                       Compare VCD traces against a baseline and print a difference report
   svstudio doctor [--desktop]           Check the installed runtime and resources
   svstudio benchmark [options]         Run correctness-gated performance microbenchmarks
   vcs [VCS-style options] <file>...      Compile to a VCS-style simv executable
   ./simv [runtime options]               Run a previously compiled snapshot
   dve -vpd <waveform>                    Open a waveform GUI
+  dve -session <file> [waveform.vcd]     Validate a bounded native DVE session and open an optional VCD
+  vlogan [options] <file>...             Analyze/elaborate sources and write a native analysis summary
+  urg [options] <db-or-dir>              Render a text/JSON coverage report from svstudio coverage JSON
+  vcd2vpd / vpd2vcd                      Explicitly unsupported: proprietary VPD conversion is not implemented
   svstudio run [options] <file>...       Compile and simulate immediately
   svstudio <file>...                     Same as `svstudio run`
 
@@ -136,6 +141,7 @@ class CliConfig:
     save_state: str | None = None
     restore_state: str | None = None
     partition_count: int = 1
+    work: str | None = None
 
 
 class Tee:
@@ -207,8 +213,12 @@ def _read_filelist(path: str | Path, seen: set[Path] | None = None) -> list[str]
     return tokens
 
 
-def parse_options(argv: Iterable[str]) -> CliConfig:
-    """Parse a mixture of svstudio and VCS-style options."""
+def parse_options(argv: Iterable[str], *, allow_work: bool = False) -> CliConfig:
+    """Parse a mixture of svstudio and VCS-style options.
+
+    ``-work`` is accepted only by bounded utility entry points such as
+    ``vlogan``; compile/simulation commands reject it instead of ignoring it.
+    """
     cfg = CliConfig()
     queue = list(argv)
     index = 0
@@ -369,6 +379,12 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
             cfg.snapshot = next_value(token)
         elif token.startswith("--snapshot="):
             cfg.snapshot = token.split("=", 1)[1]
+        elif allow_work and token in ("-work", "--work"):
+            cfg.work = next_value(token)
+        elif allow_work and token.startswith(("-work=", "--work=")):
+            cfg.work = token.split("=", 1)[1]
+            if not cfg.work:
+                raise CliError("-work requires a library name")
         elif token.startswith("+incdir+"):
             cfg.include_dirs.extend(part for part in token[len("+incdir+") :].split("+") if part)
         elif token in ("-y", "-v"):
@@ -407,6 +423,10 @@ def parse_options(argv: Iterable[str]) -> CliConfig:
         raise CliError("--native-partition requires --native")
     if cfg.coverage_db and not cfg.coverage_modes:
         raise CliError("--coverage-db requires -cm line or -cm tgl")
+    try:
+        apply_environment(cfg)
+    except EnvironmentConfigError as exc:
+        raise CliError(str(exc)) from exc
     return cfg
 
 
@@ -956,9 +976,39 @@ def run_main(argv: Iterable[str] | None = None) -> int:
 
 
 def dve_main(argv: Iterable[str] | None = None) -> int:
-    """Open a waveform GUI, accepting VCS's ``dve -vpd`` syntax."""
-    args = list(sys.argv[1:] if argv is None else argv)
+    """Open a waveform GUI, accepting VCS's ``dve -vpd`` and ``-session`` syntax."""
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    session_file = None
+    args = []
+    index = 0
+    while index < len(raw_args):
+        token = raw_args[index]
+        if token == "-session":
+            if index + 1 >= len(raw_args):
+                sys.stderr.write("dve: missing value for -session\n")
+                return 2
+            session_file = raw_args[index + 1]
+            index += 2
+            continue
+        if token.startswith("-session="):
+            session_file = token.split("=", 1)[1]
+            index += 1
+            continue
+        args.append(token)
+        index += 1
+    session = None
+    if session_file is not None:
+        from .debug_session import validate_session_startup
+        try:
+            session = validate_session_startup(session_file)
+        except (OSError, ValueError) as exc:
+            sys.stderr.write(f"dve: {exc}\n")
+            return 2
     if not args:
+        if session is not None:
+            # A bounded session file is validated in place. Without a design or
+            # waveform database there is no debugger window to restore state in.
+            return 0
         from .desktop import launch_home
         return launch_home()
     try:
@@ -986,8 +1036,192 @@ def dve_main(argv: Iterable[str] | None = None) -> int:
         sys.stderr.write("dve: native database support currently requires VCD; VPD/FSDB/FST readers are not implemented\n")
         return 2
     from .desktop import launch_waveform
-    launch_waveform(path)
+    session_data = None
+    if session is not None:
+        if session["kind"] == "json":
+            session_data = session["data"]
+        elif session["kind"] == "script" and session["commands"]:
+            sys.stderr.write(
+                "dve: console session commands require a loaded design; "
+                "launching the VCD viewer without applying them\n")
+    if session_data is not None:
+        launch_waveform(path, session_data=session_data)
+    else:
+        launch_waveform(path)
     return 0
+
+
+def vlogan_main(argv: Iterable[str] | None = None) -> int:
+    """Bounded VCS-style analyzer entry point using the native frontend."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        cfg = parse_options(args, allow_work=True)
+    except CliError as exc:
+        sys.stderr.write(f"vlogan: {exc}\n")
+        return 2
+    if "--help-requested" in cfg.files:
+        sys.stdout.write(
+            f"vlogan (SV Studio {__version__}) — bounded native analyzer\n"
+            "Usage: vlogan [options] <source files...>\n"
+            "Accepts svstudio/vcs compile options (-f, -s/--top, +define+, +incdir+,\n"
+            "-y/-v, +libext+, -work <name>) and writes <work>.svstudio.json.\n"
+            "This is a native analyzer summary, not a Synopsys VCS work library.\n")
+        return 0
+    if "--version-requested" in cfg.files:
+        sys.stdout.write(f"vlogan (SV Studio) {__version__}\n")
+        return 0
+    if not cfg.files:
+        sys.stderr.write("vlogan: no source files given\n")
+        return 2
+    if (cfg.run_after_compile or cfg.vcd or cfg.gui or cfg.coverage_modes
+            or cfg.native or cfg.ucli_script or cfg.stats or cfg.assert_exit):
+        sys.stderr.write("vlogan: simulation/runtime options are unsupported in analysis-only mode\n")
+        return 2
+    diag = DiagnosticBag()
+    try:
+        compilation = compile_sources(compilation_options(cfg), diag)
+    except Exception as exc:
+        report_diagnostics(diag, sys.stdout)
+        if not diag.has_errors():
+            sys.stdout.write(f"vlogan: error: {exc}\n")
+        return 1
+    report_diagnostics(diag, sys.stdout)
+    work = cfg.work or "vlogan"
+    artifact = Path(f"{work}.svstudio.json")
+    summary = {
+        "format": "svstudio-analysis-v1",
+        "note": "Native analyzer summary; not a Synopsys VCS work library or AN.DB",
+        "files": [str(Path(path).resolve()) for path in cfg.files],
+        "top": compilation.design.top.name,
+        "modules": sorted(compilation.design.modules),
+        "defines": dict(cfg.defines),
+        "include_dirs": [str(Path(path).resolve()) for path in cfg.include_dirs],
+    }
+    try:
+        artifact.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        sys.stdout.write(f"vlogan: error: cannot write analysis summary {artifact}: {exc}\n")
+        return 1
+    sys.stdout.write(
+        f"vlogan: analyzed {len(cfg.files)} source file(s), "
+        f"{len(summary['modules'])} module(s), top {summary['top']}; wrote {artifact}\n")
+    return 0
+
+
+def urg_main(argv: Iterable[str] | None = None) -> int:
+    """Render a native text/JSON coverage report from svstudio coverage JSON."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        sys.stderr.write(
+            "usage: urg [-dir] <db-or-directory>... [-format text|json] [-report <directory>]\n")
+        return 2
+    if args[0] in ("-h", "--help"):
+        sys.stdout.write(
+            f"urg (SV Studio {__version__}) — native coverage report generator\n"
+            "Usage: urg [-dir] <db-or-directory>... [-format text|json] [-report <directory>]\n"
+            "Reads svstudio-coverage-v1 JSON (explicit files or *.json in a directory).\n"
+            "Writes a native text/JSON report, not Synopsys URG HTML or VDB output.\n")
+        return 0
+    if args[0] == "--version":
+        sys.stdout.write(f"urg (SV Studio) {__version__}\n")
+        return 0
+    inputs: list[str] = []
+    output_format = "text"
+    report_dir = None
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if token in ("-dir", "--dir"):
+            if index + 1 >= len(args):
+                sys.stderr.write("urg: missing value for -dir\n")
+                return 2
+            inputs.append(args[index + 1])
+            index += 2
+        elif token in ("-format", "--format"):
+            if index + 1 >= len(args):
+                sys.stderr.write("urg: missing value for -format\n")
+                return 2
+            output_format = args[index + 1].lower()
+            index += 2
+        elif token.startswith(("-format=", "--format=")):
+            output_format = token.split("=", 1)[1].lower()
+            index += 1
+        elif token.startswith("-format"):
+            output_format = token[len("-format"):].lstrip("+").lower()
+            index += 1
+        elif token in ("-report", "--report"):
+            if index + 1 >= len(args):
+                sys.stderr.write("urg: missing value for -report\n")
+                return 2
+            report_dir = args[index + 1]
+            index += 2
+        elif token.startswith(("-report=", "--report=")):
+            report_dir = token.split("=", 1)[1]
+            index += 1
+        elif token.startswith("-"):
+            sys.stderr.write(f"urg: unknown option: {token}\n")
+            return 2
+        else:
+            inputs.append(token)
+            index += 1
+    if output_format not in ("text", "json"):
+        sys.stderr.write(f"urg: unsupported report format: {output_format}\n")
+        return 2
+    if not inputs:
+        sys.stderr.write("urg: no coverage database or directory given\n")
+        return 2
+    from .coverage import (
+        build_coverage_report, collect_coverage_files, format_coverage_report,
+    )
+    try:
+        files = collect_coverage_files(inputs)
+        report = build_coverage_report(files)
+        text = format_coverage_report(report, output_format)
+    except (OSError, ValueError, TypeError) as exc:
+        sys.stderr.write(f"urg: {exc}\n")
+        return 1
+    if report_dir:
+        directory = Path(report_dir)
+        filename = "urg_report.json" if output_format == "json" else "urg_report.txt"
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            target = directory / filename
+            target.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            sys.stderr.write(f"urg: cannot write report: {exc}\n")
+            return 1
+        sys.stdout.write(f"urg: wrote {target}\n")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def vcd2vpd_main(argv: Iterable[str] | None = None) -> int:
+    """Explicitly unsupported VCD-to-VPD conversion entry point."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in ("-h", "--help"):
+        sys.stdout.write(
+            "vcd2vpd (SV Studio): proprietary Synopsys VPD binary format is not "
+            "implemented; use VCD output and svstudio waveform tools.\n")
+        return 0
+    sys.stderr.write(
+        "vcd2vpd: VPD binary read/write is not implemented; converting VCD to a "
+        "proprietary Synopsys VPD file is unsupported\n")
+    return 2
+
+
+def vpd2vcd_main(argv: Iterable[str] | None = None) -> int:
+    """Explicitly unsupported VPD-to-VCD conversion entry point."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in ("-h", "--help"):
+        sys.stdout.write(
+            "vpd2vcd (SV Studio): proprietary Synopsys VPD binary format is not "
+            "implemented; native waveform databases are VCD.\n")
+        return 0
+    sys.stderr.write(
+        "vpd2vcd: VPD binary read/write is not implemented and unsupported; "
+        "native waveform databases are VCD only\n")
+    return 2
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -1011,38 +1245,61 @@ def main(argv: Iterable[str] | None = None) -> int:
             return 1
         return 0
     if command == "wave-compare":
-        from .waveform import compare_wave_databases, format_compare_report, read_vcd
+        from .waveform import (
+            compare_wave_database_set, format_compare_set, read_vcd,
+        )
         if len(args) < 3:
-            sys.stderr.write("usage: svstudio wave-compare <ref.vcd> <actual.vcd> [--signal name] [--start n] [--end n] [--report file]\n")
+            sys.stderr.write(
+                "usage: svstudio wave-compare <ref.vcd> <actual.vcd> "
+                "[<other.vcd>...] [--signal name] [--start n] [--end n] "
+                "[--report file]\n")
             return 2
-        ref_path, actual_path = args[1], args[2]
+        paths: list[str] = []
         signals: list[str] = []
         start = 0
         end = None
         report_path = None
-        index = 3
+        index = 1
         while index < len(args):
             token = args[index]
-            if token == "--signal" and index + 1 < len(args):
+            if not token.startswith("--"):
+                paths.append(token)
+                index += 1
+            elif token == "--signal" and index + 1 < len(args):
                 signals.append(args[index + 1])
                 index += 2
             elif token == "--start" and index + 1 < len(args):
-                start = int(args[index + 1]); index += 2
+                try:
+                    start = int(args[index + 1])
+                except ValueError:
+                    sys.stderr.write("wave-compare: --start requires an integer\n")
+                    return 2
+                index += 2
             elif token == "--end" and index + 1 < len(args):
-                end = int(args[index + 1]); index += 2
+                try:
+                    end = int(args[index + 1])
+                except ValueError:
+                    sys.stderr.write("wave-compare: --end requires an integer\n")
+                    return 2
+                index += 2
             elif token == "--report" and index + 1 < len(args):
                 report_path = args[index + 1]; index += 2
             else:
                 sys.stderr.write(f"wave-compare: unknown or incomplete argument: {token}\n")
                 return 2
+        if len(paths) < 2:
+            sys.stderr.write("wave-compare: at least a reference and one actual VCD are required\n")
+            return 2
         try:
-            report = compare_wave_databases(read_vcd(ref_path), read_vcd(actual_path),
-                                            signals=signals or None, start=start, end=end,
-                                            ref_path=ref_path, actual_path=actual_path)
+            baseline = read_vcd(paths[0])
+            others = [(path, read_vcd(path)) for path in paths[1:]]
+            report = compare_wave_database_set(
+                paths[0], baseline, others, signals=signals or None,
+                start=start, end=end)
         except (OSError, ValueError) as exc:
             sys.stderr.write(f"wave-compare: {exc}\n")
             return 1
-        text = format_compare_report(report)
+        text = format_compare_set(report)
         if report_path:
             Path(report_path).write_text(text, encoding="utf-8")
         sys.stdout.write(text)
@@ -1083,6 +1340,14 @@ def main(argv: Iterable[str] | None = None) -> int:
         return simv_main(None, args[1:])
     if command == "dve":
         return dve_main(args[1:])
+    if command == "vlogan":
+        return vlogan_main(args[1:])
+    if command == "urg":
+        return urg_main(args[1:])
+    if command == "vcd2vpd":
+        return vcd2vpd_main(args[1:])
+    if command == "vpd2vcd":
+        return vpd2vcd_main(args[1:])
     if command == "run":
         return run_main(args[1:])
     return run_main(args)

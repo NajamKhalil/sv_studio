@@ -1,6 +1,6 @@
 # Development status and continuation handoff
 
-Last updated: 2026-12-23.
+Last updated: 2026-12-24.
 
 ## User requirements — preserve across sessions
 
@@ -16,6 +16,75 @@ Last updated: 2026-12-23.
   blocking on that choice; distinguish verified behavior from intended parity.
 
 ## Current work
+
+### 2026-12-24: implement missing matrix rows as bounded native subsets
+
+Implemented 7 of the 10 previously `missing` rows from `STATUS.html` /
+`docs/audit/feature_matrix.json` as explicitly bounded **Partial** subsets; 3
+remain honestly **Missing**:
+
+- **Memory/MDA (partial):** `Design.all_memories`/`memory_by_path`, hidden
+  native Memory tab with radix formatting and cell edit dialog, plus console
+  `memory list|show|get|set` and checked `write_memory_cell`. Static arrays
+  only; no dynamic/associative/multidimensional arrays or struct MDA fields.
+- **Process/thread and class object debugging (partial):** kernel
+  `Process.started`/`location`/`scope_path`/`steps`, `svstudio/debug_inspect.py`
+  (`inspect_processes`, `inspect_objects`, `parse_debug_literal`,
+  `set_object_field`), hidden Threads/Objects tabs and console `threads`,
+  `objects`, `object set ID FIELD VALUE`. No call stacks, VCS thread IDs, class
+  arrays, method invocation or UVM semantics.
+- **Multi-database comparisons (partial):** `WaveCompareSet`,
+  `compare_wave_database_set`, `format_compare_set`, multi-file
+  `wave-compare`, multi-select VCD `Compare...`; pairwise against one baseline.
+- **Scalable trace loading (partial):** binary-search `WaveDatabase.value_at`
+  and viewport-culled `draw` with horizontal scroll redraw; transitions still
+  in memory, no persistent index or lazy loading.
+- **Environment variables (partial):** `svstudio/environment.py`,
+  `apply_environment`/`describe_environment`; `VCS_HOME`, `VC_HOME`, `VCS_LOG`,
+  `VCS_CC`, `SNPS_SIM_DEFAULT_GUI`; `doctor` prints the bounded meanings.
+- **DVE session startup (partial):** `validate_session_startup` in
+  `debug_session.py`; `dve -session FILE` validates native JSON or bounded
+  Tcl-list scripts, applies waves/zoom/radices subset to a VCD viewer, exits 0
+  silently with no waveform, never executes simulation-control commands.
+- **Utilities (partial):** `vlogan` analysis summary (`svstudio-analysis-v1`,
+  `-work` accepted only there), `urg` native coverage text/JSON report
+  (`svstudio-urg-report-v1`), `vcd2vpd`/`vpd2vcd` explicit unsupported exit-2
+  diagnostics. Installed entry points/wrappers/smoke checks updated.
+
+Still **Missing** and not faked: vendor integrations (Verdi/VIP/Formal/ZeBu),
+native VPD read/write/live tracking, FSDB/FST interoperability. Also not
+implemented: full Tcl/UCLI interpreter, true VPD/FSDB/FST binary formats,
+setup `.exe` build (no `ISCC.exe`), installed Windows audit of the new
+features beyond distribution smoke checks. See `docs/UTILITIES.md`,
+`docs/DVE_CONTROLS.md`, `docs/COVERAGE.md`, `docs/WAVE_COMPARE.md`,
+`docs/WAVE_CONTROLS.md`, `docs/VCS_DVE_AUDIT.md`.
+
+Tests: `tests/test_inspect_tools.py` covers all seven additions (debug
+literals, memory/thread/object inspection and GUI/console, environment
+defaults, `vlogan`, `urg`, `dve -session` validation with VCD launch,
+unsupported VPD converters, `value_at`, multi-database compare, WaveViewer
+session restore and multi compare). Full suite passed: **268 tests run,
+5 skipped, no failures** (`python -m unittest discover -s tests -v`).
+
+Evidence and build: `scripts/audit_compatibility.py` source and rebuilt
+portable probes both report `MATCH 63, REJECTED 2, UNVERIFIED_ACCEPTANCE 1`
+with `dve_session_cli: MATCH` (updated `docs/audit/probe_results.json` and
+`docs/audit/installed_probe_results.json`, whose runtime is the portable
+release executable). `scripts/update_status.py` and `--check` pass after
+regenerating `STATUS.html` and packaged inventory. `scripts/build_windows.ps1`
+rebuilt `dist\SVStudio-0.1.0-windows-x64.zip` (SHA256
+`0029EB427AE1D5BAF4C764AF8EF756E16050256EB98C67BCDDD8F16671E8B009`; no
+ISCC.exe, so no setup `.exe`). `scripts/verify_distribution.py` passed outside
+the checkout with Python removed from PATH, including new `vlogan`/`urg`/VPD
+converter wrapper checks and `doctor` env output; frozen `svstudio.exe demo
+-gui=dve` stayed alive in a 5-second GUI smoke test.
+
+Next: implement true VPD/FSDB/FST only when proprietary specs/tools/fixtures
+are available; add vendor integration interfaces/fixtures; deepen Memory/MDA
+and class/thread debugging (dynamic/MDA arrays, call stacks, UVM semantics);
+build the setup `.exe` when `ISCC.exe` is available and rerun
+`scripts/verify_installer.ps1`; add differential runs against a selected VCS
+release.
 
 ### 2026-12-23: DVE-style native desktop restyle from supplied screenshots
 

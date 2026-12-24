@@ -68,6 +68,32 @@ class Design:
     package_constants: dict[str, dict[str, Bits]] = field(default_factory=dict)
     classes: dict[str, A.ClassDef] = field(default_factory=dict)
 
+    @property
+    def all_memories(self) -> list[Memory]:
+        """Return every elaborated static memory in deterministic order."""
+        return [memory for instance in self.instances
+                for memory in instance.memories.values()]
+
+    def memory_by_path(self, path: str) -> Memory | None:
+        """Resolve a hierarchical memory name with optional top/$root prefix."""
+        text = path.replace("$root.", "").replace("$root", "").strip(".")
+        parts = [part for part in text.split(".") if part]
+        if parts and parts[0] == self.top.name:
+            parts = parts[1:]
+        wanted = ".".join(parts)
+        for instance in self.instances:
+            if instance.path == self.top.path:
+                relative = ""
+            elif instance.path.startswith(self.top.path + "."):
+                relative = instance.path[len(self.top.path) + 1:]
+            else:
+                relative = instance.path
+            for memory in instance.memories.values():
+                full = f"{relative}.{memory.name}" if relative else memory.name
+                if wanted in (full, memory.path):
+                    return memory
+        return None
+
     def signal_by_path(self, path: str) -> Signal | None:
         parts = [part for part in path.replace("$root.", "").split(".") if part]
         if parts and parts[0] == self.top.name:

@@ -61,5 +61,9 @@ per-signal source order; ordering between signals does not imply scheduler
 ordering. This is a static post-processing table, without a live list,
 pagination, linked cursor or editing.
 
-The reader now tokenizes line-by-line, but still keeps every transition in
-memory. Persistent indexing and lazy/viewport-limited loading remain pending.
+The reader now tokenizes line-by-line, `value_at` uses binary search over the
+ordered transition list, and the VCD waveform canvas redraws only transitions
+that intersect the current scrolled/zoomed viewport (scrolling triggers a
+redraw). This reduces lookup and canvas-item work but still keeps every
+transition in memory; persistent on-disk indexing, lazy history loading and
+incremental parsing remain pending.

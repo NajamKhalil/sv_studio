@@ -54,6 +54,8 @@ def doctor(args: list[str]) -> int:
         print(f"SV Studio {__version__}")
         print("Runtime: " + ("standalone" if getattr(sys, "frozen", False) else "Python package"))
         print("Bundled example: OK")
+        from .environment import format_environment
+        print(format_environment().rstrip("\n"))
         if args:
             import tkinter as tk
             root = tk.Tk()

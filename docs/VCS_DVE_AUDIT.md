@@ -372,6 +372,48 @@ Additional findings outside those headings:
 - GUI logs go to an internal StringIO console rather than the CLI log stream.
 - No-op license flags do not constitute licensing-behavior compatibility.
 
+## Current milestone: bounded utility, debugger and waveform additions
+
+Seven previously missing matrix rows were implemented as bounded **Partial**
+subsets and three remain honestly **Missing**:
+
+- **Memory/MDA inspection (partial):** native static memory arrays are listed
+  and edited by cell through the hidden Memory tab and console
+  (`memory list|show|get|set`), with width-checked literals including negative
+  signed decimals. Dynamic/associative/multi-dimensional memories and struct
+  MDA fields are not implemented.
+- **Process/thread and class object debugging (partial):** kernel coroutine
+  processes expose ID/name/scope/wait/location/step count in the Threads view;
+  reachable class objects from module scopes and suspended process locals are
+  browsed and scalar fields edited in the Objects view. No call stacks, thread
+  IDs or UVM object semantics.
+- **DVE session startup (partial):** `dve -session FILE` validates bounded
+  native JSON sessions or restricted Tcl-list console scripts. With a VCD and
+  JSON session it applies representable waves/zoom/radices; scripts are not
+  executed and no GUI opens without a waveform. Full Tcl evaluation and
+  simulation-state restore are not implemented.
+- **Utilities (partial):** `vlogan` emits an `svstudio-analysis-v1` JSON
+  analysis summary (no VCS work library); `urg` renders native text/JSON
+  coverage reports from `svstudio-coverage-v1` JSON (no VDB/URG HTML);
+  `vcd2vpd` and `vpd2vcd` intentionally exit 2 as unsupported. See
+  `docs/UTILITIES.md`.
+- **Environment variables (partial):** `VCS_HOME`/`VC_HOME` are reported by
+  `doctor`, `VCS_LOG` and `VCS_CC` supply bounded defaults, and
+  `SNPS_SIM_DEFAULT_GUI` selects the native debugger or validates rejection.
+  No vendor libraries or tools are loaded.
+- **Scalable trace loading (partial):** VCD `value_at` uses binary search and
+  the waveform canvas culls drawing to the visible viewport; transitions are
+  still held in memory with no persistent on-disk index or lazy loading.
+- **Multi-database comparisons (partial):** `wave-compare` and the VCD viewer
+  compare one baseline against multiple actual VCDs pairwise, reporting totals.
+
+Still **Missing:** vendor integration APIs/interoperability
+(Verdi/VIP/Formal/ZeBu), native VPD read/write/live tracking, and
+FSDB/FST interoperability. True VPD/FSDB/FST binary formats, a full DVE
+Tcl/UCLI interpreter, a setup `.exe` build (ISCC.exe unavailable) and vendor
+differential runs remain blockers; accepted flags and placeholder controls are
+not counted as implemented features.
+
 ## Recommended implementation order / acceptance gates
 
 1. **P0 data integrity and truthful failures:** fix read-mode file handling;

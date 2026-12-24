@@ -22,6 +22,64 @@ def parse_command(text: str, tcl=None) -> list[str]:
         raise ValueError(f"invalid Tcl-style command: {exc}") from exc
 
 
+def validate_session_startup(filename: str) -> dict:
+    """Validate a bounded DVE ``-session`` file without a loaded design.
+
+    Returns a summary with ``kind`` (``empty``, ``json`` or ``script``) and
+    optional ``data``/``commands``. This intentionally accepts only native
+    session JSON or the bounded Tcl-list console scripts used by the native
+    debugger; it is not a full DVE Tcl session interpreter.
+    """
+    path = Path(filename)
+    if not path.is_file():
+        raise ValueError(f"session file not found: {filename}")
+    size = path.stat().st_size
+    if size > 1_000_000:
+        raise ValueError("session file exceeds 1 MB")
+    text = path.read_text(encoding="utf-8")
+    stripped = text.strip()
+    if not stripped:
+        return {"kind": "empty", "data": None, "commands": []}
+    if stripped.startswith("{"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid session JSON: {exc}") from exc
+        if not isinstance(data, dict) or data.get("format") != "svstudio-native-session-v1":
+            raise ValueError("unsupported session format")
+        required = ("waves", "watches", "groups", "breakpoints", "zoom", "scope",
+                    "window_geometry", "active_view")
+        missing = [key for key in required if key not in data]
+        if missing:
+            raise ValueError(f"incomplete session data: missing {', '.join(missing)}")
+        if not isinstance(data["waves"], list) or not isinstance(data["watches"], list):
+            raise ValueError("invalid session signal lists")
+        if not isinstance(data["groups"], dict):
+            raise ValueError("invalid signal groups")
+        if not isinstance(data["breakpoints"], dict):
+            raise ValueError("invalid session breakpoints")
+        if type(data["active_view"]) is not int or data["active_view"] < 0:
+            raise ValueError("invalid session window layout")
+        return {"kind": "json", "data": data, "commands": []}
+    if size > 65536:
+        raise ValueError("session script exceeds 64 KB")
+    lines = text.splitlines()
+    if len(lines) > 1000:
+        raise ValueError("session script exceeds 1000 lines")
+    commands = []
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith(("#", "//")):
+            continue
+        words = parse_command(line)
+        if not words:
+            continue
+        if words[0] in ("run", "step", "source-step", "restart", "source"):
+            raise ValueError(
+                "simulation-control or nested source commands in session scripts are not supported")
+        commands.append(words)
+    return {"kind": "script", "data": None, "commands": commands}
+
+
 def save_session(app, filename: str) -> None:
     data = {
         "format": "svstudio-native-session-v1",

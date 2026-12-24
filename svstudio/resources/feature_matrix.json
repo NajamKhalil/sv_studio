@@ -334,7 +334,7 @@
         {
           "name": "Coverage merge / URG / planning / closure",
           "status": "partial",
-          "note": "svstudio coverage-merge sums compatible svstudio JSON line/toggle databases, rejecting mismatched inventories. No VCS VDB/URG, source fingerprint, exclusion, planning or closure support. See docs/COVERAGE.md."
+          "note": "svstudio coverage-merge sums compatible svstudio JSON line/toggle databases, rejecting mismatched inventories; the installed urg entry point renders text/JSON reports from explicit native JSON databases or directories containing them. No VCS VDB/Synopsys URG HTML, source fingerprint, exclusion, planning or closure support. See docs/COVERAGE.md and docs/UTILITIES.md."
         },
         {
           "name": "Xprop / race elimination modes",
@@ -418,18 +418,18 @@
         },
         {
           "name": "DVE session (-session) loading",
-          "status": "missing",
-          "note": "Rejected by audit probe."
+          "status": "partial",
+          "note": "dve -session validates a bounded native session JSON (svstudio-native-session-v1) or restricted Tcl-list console script (empty accepted, simulation-control/nested source commands rejected) and applies the JSON subset when a VCD is supplied. No full DVE Tcl session interpreter or design/simulator state restoration; validation-only exit without a waveform."
         },
         {
           "name": "Utilities (urg, vcd2vpd, vpd2vcd, vlogan)",
-          "status": "missing",
-          "note": "No entry points."
+          "status": "partial",
+          "note": "Installed vlogan writes a bounded native analysis summary JSON (not VCS work library/AN.DB); urg renders text/JSON coverage reports from svstudio-coverage-v1 JSON files/directories (not Synopsys URG HTML/VDB); vcd2vpd and vpd2vcd are explicit unsupported diagnostics (exit 2) because proprietary VPD conversion is not implemented. No vhdlan or release-specific tools. See docs/UTILITIES.md."
         },
         {
           "name": "Environment variable compatibility",
-          "status": "missing",
-          "note": "VCS_HOME/VCS_LOG/SNPS_SIM_DEFAULT_GUI etc. not handled."
+          "status": "partial",
+          "note": "VCS_LOG supplies the default log, VCS_CC the default --native compiler, SNPS_SIM_DEFAULT_GUI=dve enables the native debugger (none/0/false/off disables; other values rejected), and doctor reports VCS_HOME/VC_HOME without loading vendor content. No other VCS environment variables or vendor libraries. See docs/UTILITIES.md."
         },
         {
           "name": "Help / version / doctor / examples / demo",
@@ -554,7 +554,7 @@
         {
           "name": "Waveform comparison / difference reports",
           "status": "partial",
-          "note": "Native VCD-only compare engine reports value/width/missing-signal differences by sampled time (`svstudio wave-compare`, debugger and VCD viewer Compare... dialogs). Not VCS VPD compare, no FSDB/FST/transaction/analog compare, no timing tolerance, rename mapping or diff overlay. See docs/WAVE_COMPARE.md."
+          "note": "Native VCD-only compare engine reports value/width/missing-signal differences by sampled time (`svstudio wave-compare` baseline against one or more VCDs, debugger and VCD viewer Compare... multi-file dialogs). Not VCS VPD compare, no FSDB/FST/transaction/analog compare, no timing tolerance, rename mapping or diff overlay. See docs/WAVE_COMPARE.md."
         },
         {
           "name": "VPD native read/write / live tracking",
@@ -573,8 +573,8 @@
         },
         {
           "name": "Scalable trace loading / indexing",
-          "status": "missing",
-          "note": "Reader tokenizes line-by-line, avoiding a whole-file text/token copy, but retains all transitions in memory; no persistent index, lazy history or viewport-limited rendering."
+          "status": "partial",
+          "note": "Reader tokenizes line-by-line, avoiding a whole-file text/token copy; value_at uses binary search over ordered transitions and the VCD canvas redraws only transitions intersecting the scrolled/zoomed viewport. All transitions still reside in memory; no persistent on-disk index, lazy history loading or incremental parsing."
         },
         {
           "name": "List / value history window",
@@ -583,8 +583,8 @@
         },
         {
           "name": "Memory / MDA window and editor",
-          "status": "missing",
-          "note": "No memory view."
+          "status": "partial",
+          "note": "Native Memory tab lists elaborated static memories (first 4096 cells) with radix selection and dialog/double-click cell editing; console memory list|show|get|set and write_memory_cell edit cells with width-checked unsized/based/signed decimals. No dynamic/associative/multi-dimensional memory or struct/MDA field editing and no VCS memory browser semantics."
         },
         {
           "name": "Design / path schematics, fanin/fanout",
@@ -603,13 +603,13 @@
         },
         {
           "name": "Testbench object / thread debugging",
-          "status": "missing",
-          "note": "No class/process inspector."
+          "status": "partial",
+          "note": "Native Threads tab/console reports kernel coroutine name, region, partition, state, wait, source location and step count; Objects tab/console finds reachable module and local class handles and edits integral fields via object set ID FIELD VALUE. No VCS/UVM thread IDs, call stacks, process-scoped watches, class arrays/nested handles, access control or randomize state. See docs/DVE_CONTROLS.md."
         },
         {
           "name": "Multiple design/database comparisons",
-          "status": "missing",
-          "note": "One design per window."
+          "status": "partial",
+          "note": "Native VCD wave-compare compares one baseline against multiple actual VCDs with per-database reports, and the VCD viewer Compare... dialog accepts multiple files. Still one elaborated design per simulator window (no multi-design debug comparison) and no cross-format/transaction comparison. See docs/WAVE_COMPARE.md."
         },
         {
           "name": "Integrated edit / build / project workflow",

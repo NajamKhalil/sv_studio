@@ -28,6 +28,10 @@ svstudio = "svstudio.cli:main"
 vcs = "svstudio.cli:vcs_main"
 simv = "svstudio.cli:simv_main"
 dve = "svstudio.cli:dve_main"
+vlogan = "svstudio.cli:vlogan_main"
+urg = "svstudio.cli:urg_main"
+vcd2vpd = "svstudio.cli:vcd2vpd_main"
+vpd2vcd = "svstudio.cli:vpd2vcd_main"
 
 [project.gui-scripts]
 svstudio-desktop = "svstudio.desktop:launch_home"
